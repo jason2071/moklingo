@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MokLingo.App/MokLingo.App.csproj" />
+    <Project Path="src/MokLingo.Core/MokLingo.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MokLingo.Core.Tests/MokLingo.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,14 @@
+﻿<Window x:Class="MokLingo.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MokLingo" Height="360" Width="560"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="24">
+        <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="MokLingo" FontSize="28" FontWeight="SemiBold" />
+            <TextBlock Text="หมอกคำแปลลอยทับหน้าจอเกม" Margin="0,4,0,16" Opacity="0.7" />
+            <TextBlock TextWrapping="Wrap" Opacity="0.85"
+                       Text="สถานะ: P0 Spike — โครงแอปจริงจะเริ่มใน P1 (tray, settings, overlay, inspector)" />
+        </StackPanel>
+    </Grid>
+</Window>

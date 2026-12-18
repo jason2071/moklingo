@@ -1,0 +1,33 @@
+# Build results
+bin/
+obj/
+artifacts/
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+*.userprefs
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.sln.iml
+
+# Spike output / fixtures captured locally
+spike/out/
+spike/**/out/
+tests/**/fixtures/local/
+
+# Local data, secrets, logs
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
