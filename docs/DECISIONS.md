@@ -188,3 +188,13 @@
 - **Settings/UI:** `SettingsStore.Load` สำรองไฟล์เสียเป็น `settings.json.corrupt`; `SettingsWindow.UpdateSaveState` reset ข้อความ "ยังไม่บันทึก" หลัง Discard; ช่องสี Overlay เก็บค่าที่พิมพ์ (แม้ผิด) เพื่อให้ Validate แจ้ง error ไม่เงียบ; ลบ checkbox `StartWithWindows`/`StartMinimizedToTray` ที่ไม่ทำงาน (เหลือ `--tray` เท่านั้น)
 - **Glossary CSV:** parser รองรับ quoted comma/quote/newline หลายบรรทัด + BOM; import อัปเดตของเดิมตาม GameKey+Source
 - **Lean/Docs:** ลบ `RegisteredCombos`/`RegisteredHotkeys`/`LastHotkeyWarning`/`TranslationCache.Prune`/Native ที่ไม่ใช้; อัปเดต About/README; unit tests 86/86 (เพิ่ม fuzzy plural, combining mark, hotkey `Ctrl+ก`, corrupt backup); build 0 warning; smoke launch + เปิด Settings ผ่าน UIA ผ่าน
+## D-026 เกมขยับตลอดแต่ต้องไม่แปลรัว + Inspector ไม่ปักหมุดบนสุด (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** เกมมีอนิเมชัน/ข้อความขยับตลอด; OCR แต่ละรอบได้จำนวน/ตัวอักษรเพี้ยน ทำให้ยังมี translate round และวาดการ์ดใหม่บ่อย; Inspector ตั้ง `Topmost=True` จึงลอยทับเกมตลอด
+- **แก้ (TranslationEngine):**
+  - `sameVisibleBlocks`: ถ้าชุดการ์ดใหม่เป็นการ์ดคำแปลเดิม (subset ของที่แสดงอยู่) และจำนวนต่างกันไม่เกิน max(2, 35%) ถือเป็น OCR jitter — ไม่วาด overlay ใหม่ ไม่ reset `_unchangedStreak`
+  - whole-screen stability gate: `MatchKeys` จับคู่บรรทัดแบบ exact/fuzzy กับ pass ก่อนหน้า; บรรทัดใหม่จะส่ง LLM ต่อเมื่อทุกบรรทัดในรอบปัจจุบัน match กับรอบก่อน (ไม่มีบรรทัดใหม่เทียบรอบก่อน) และผ่าน cooldown
+  - LLM cooldown: อย่างน้อย `2 × OcrBackoffSec` (ค่าเริ่มต้น 3.0 วิ) ระหว่างรอบที่เรียก LLM/Vision จริง; cache/fuzzy hits ยังแสดงทันที; ปุ่ม "แปลทันที"/"Vision once" (`force != 0`) ข้าม gate/cooldown
+  - strong trigger ใช้ rate limit เดียวกับ activity poll (`_nextPollAllowedMs`) ไม่ให้อนิเมชันเรียก OCR ทุกเฟรม และไม่ reset `_unchangedStreak` ที่ WGC thread
+  - Vision guard ใช้ thumbnail + FocusMax ≥ min(HiFocus, 40) + `OcrBackoffSec` + LLM cooldown ร่วมกับข้อความ
+- **แก้ (Inspector):** `Topmost="False"` — ไม่ปักหมุดบนสุด ต้อง Alt-Tab/คลิกกลับถึงจะขึ้นหน้าเกม
+- **ทดสอบ E2E เมนูเกม (1280×720, LM Studio, 16 วิ):** หลังรอบแรกผ่าน OCR jitter ทุก pass ถูก skip (`unchanged screen (OCR jitter)`), `llmCalls=0`; build 0 warning, tests 86/86; smoke ยืนยัน UIA `IsTopmost=False`

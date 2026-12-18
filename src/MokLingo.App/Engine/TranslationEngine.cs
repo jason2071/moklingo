@@ -80,11 +80,15 @@ public sealed class TranslationEngine : IDisposable
     private volatile bool _running;
     private string _lastScreenHash = "";
     private HashSet<string> _prevKeys = new(StringComparer.Ordinal);        // cache keys seen in the previous OCR pass
+    private List<string> _prevPassKeys = new();                             // ordered keys of the previous OCR pass (stability check)
+    private List<string> _lastAcceptedKeys = new();                         // ordered keys of the screen currently shown/being translated
     private HashSet<string> _pendingConfirm = new(StringComparer.Ordinal);  // misses waiting to be seen a second time
     private int _confirmRequest;                                            // worker -> WGC thread: run one more OCR pass soon
     private IReadOnlyList<TranslatedBlock> _blocks = Array.Empty<TranslatedBlock>();
+    private long _lastLlmCallMs;                                            // cooldown between paid LLM/Vision rounds (worker thread)
     private byte[]? _lastVisionThumb;
     private long _lastVisionCallMs;
+    private static readonly IReadOnlySet<string> NoConfirmedKeys = new HashSet<string>(StringComparer.Ordinal);
 
     // stats / status
     private long _ocrMs, _llmMs;
@@ -139,9 +143,12 @@ public sealed class TranslationEngine : IDisposable
         _running = true;
         _lastScreenHash = "";
         _prevKeys.Clear();
+        _prevPassKeys.Clear();
+        _lastAcceptedKeys.Clear();
         _pendingConfirm.Clear();
         Interlocked.Exchange(ref _confirmRequest, 0);
         _blocks = Array.Empty<TranslatedBlock>();
+        _lastLlmCallMs = 0;
         _lastVisionThumb = null;
         _lastVisionCallMs = 0;
         _prevThumb = null;
@@ -278,6 +285,8 @@ public sealed class TranslationEngine : IDisposable
             Array.Clear(_stableCounts);
             _lastScreenHash = "";
             _prevKeys.Clear();
+            _prevPassKeys.Clear();
+            _lastAcceptedKeys.Clear();
             _pendingConfirm.Clear();
             _lastVisionThumb = null;
             _ui.BeginInvoke(new Action(() =>
@@ -295,9 +304,11 @@ public sealed class TranslationEngine : IDisposable
 
         bool trigger;
         bool strong = false;
+        bool strongDue = false;
         int streak = Interlocked.CompareExchange(ref _unchangedStreak, 0, 0);
         double pollMs = 1000.0 / Math.Clamp(_s.Engine.OcrPollMaxPerSec, 0.2, 10);
         if (streak >= 3) pollMs = Math.Clamp(_s.Engine.OcrBackoffSec, 0.2, 10) * 1000;
+        bool due = now >= _nextPollAllowedMs;
 
         if (_refThumb is null)
         {
@@ -305,6 +316,7 @@ public sealed class TranslationEngine : IDisposable
             _prevThumb = thumb;
             trigger = true;
             strong = true;
+            strongDue = true;
         }
         else
         {
@@ -317,11 +329,13 @@ public sealed class TranslationEngine : IDisposable
             // fast path: dense high-delta change (full-screen / panel) or persistent focused change
             strong = dHi.FocusMax >= _s.Engine.HiFocusThreshold || sHi >= _s.Engine.HiStableFocusThreshold;
 
-            // activity gate: anything moving -> OCR poll, rate-limited and backed off while the text stays the same
+            // activity gate: anything moving -> OCR poll, rate-limited and backed off while the text stays the same.
+            // Strong frames also respect the same gate so a constantly animating game cannot force OCR every frame.
             bool activity = dLo.MeanAbs >= _s.Engine.ActivityMeanAbs || dLo.FocusMax >= 15;
-            bool poll = activity && now >= _nextPollAllowedMs;
+            bool poll = activity && due;
+            strongDue = strong && due;
 
-            trigger = strong || poll;
+            trigger = strongDue || poll;
             if (poll) _nextPollAllowedMs = now + pollMs;
         }
 
@@ -338,12 +352,12 @@ public sealed class TranslationEngine : IDisposable
             if (confirm != 0) _nextPollAllowedMs = now + pollMs;
         }
         if (force == 0 && (!auto || (!trigger && confirm == 0))) return;
+        if (force == 0) _nextPollAllowedMs = now + pollMs;
 
-        if (strong || force != 0)
+        if (strongDue || force != 0)
         {
             _refThumb = thumb;
             Array.Clear(_stableCounts);
-            Interlocked.Exchange(ref _unchangedStreak, 0);
         }
 
         var snap = new FrameSnapshot
@@ -482,20 +496,52 @@ public sealed class TranslationEngine : IDisposable
             SetStatus($"ข้อความเดิม — ไม่ต้องแปลใหม่ (OCR {_ocrMs} ms)");
             return;
         }
+
+        // Screen-level jitter gate: games animate all the time; OCR drops/changes a line between passes on the same
+        // screen. If every current line matches the accepted screen (exact or OCR-fuzzy) and the count only dropped
+        // or stayed the same, this is the same screen. Don't translate, call the LLM, or repaint the overlay.
+        if (force == 0 && _pendingConfirm.Count == 0 && _lastAcceptedKeys.Count > 0)
+        {
+            var (matched, unmatchedCur) = MatchKeys(keys, _lastAcceptedKeys);
+            int maxCount = Math.Max(keys.Count, _lastAcceptedKeys.Count);
+            if (unmatchedCur == 0 && matched >= (int)Math.Ceiling(maxCount * 0.75))
+            {
+                Interlocked.Increment(ref _unchangedStreak);
+                _lastScreenHash = screenHash;
+                _prevKeys = new HashSet<string>(keys.Where(k => k.Length > 0), StringComparer.Ordinal);
+                _prevPassKeys = keys.ToList();
+                SetStatus($"ข้อความเดิม — ไม่ต้องแปลใหม่ (OCR {_ocrMs} ms)");
+                return;
+            }
+        }
         _lastScreenHash = screenHash;
 
+        // New/unconfirmed lines go to the LLM only when the whole OCR text set is stable vs the previous pass
+        // (no brand-new line compared to the pass before) and the cooldown between paid LLM rounds has elapsed.
+        // Cached/fuzzy lines still render immediately through TranslateRoundAsync.
+        bool stablePass = force != 0;
+        if (!stablePass && _prevPassKeys.Count > 0)
+        {
+            var (matched, unmatchedCur) = MatchKeys(keys, _prevPassKeys);
+            int maxCount = Math.Max(keys.Count, _prevPassKeys.Count);
+            stablePass = unmatchedCur == 0 && matched >= (int)Math.Ceiling(maxCount * 0.75);
+        }
+        bool llmAllowed = force != 0 || (stablePass && Environment.TickCount64 - _lastLlmCallMs >= LlmCooldownMs);
+
         SetStatus("กำลังแปล…");
-        // Manual "translate now" (force != 0) skips the confirmation gate. Otherwise only lines that were already present
-        // in the previous OCR pass are sent to the LLM; new / flickering lines wait for the next pass (confirm poll).
-        IReadOnlySet<string>? confirmedKeys = force != 0 ? null : _prevKeys;
+        // Manual "translate now" (force != 0) skips the gate/cooldown and allows every line.
+        IReadOnlySet<string>? confirmedKeys = force != 0 ? null : (llmAllowed ? _prevKeys : NoConfirmedKeys);
         var roundResult = _service.TranslateRoundAsync(lines, confirmedKeys, _cts.Token).GetAwaiter().GetResult();
         var stats = roundResult.Stats;
+        if (stats.LlmCalls > 0) _lastLlmCallMs = Environment.TickCount64;
         // Status shows the numbers of the latest translation round (cache hits / LLM calls of this screen), not a running total.
         _llmCalls = stats.LlmCalls;
         _llmMs = stats.LlmMs;
         _cacheHits = stats.FromCache;
 
         _prevKeys = new HashSet<string>(keys.Where(k => k.Length > 0), StringComparer.Ordinal);
+        _prevPassKeys = keys.ToList();
+        _lastAcceptedKeys = keys.ToList();
         _pendingConfirm = new HashSet<string>(roundResult.UnconfirmedKeys, StringComparer.Ordinal);
         if (_pendingConfirm.Count > 0) Interlocked.Exchange(ref _confirmRequest, 1);
         else Interlocked.Exchange(ref _confirmRequest, 0);
@@ -536,12 +582,17 @@ public sealed class TranslationEngine : IDisposable
             return;
         }
 
-        // OCR character jitter on animated backgrounds changes the raw screen hash even when every line resolves
-        // to the same translations. Don't repaint or reset the backoff streak in that case.
-        bool sameBlocks = force == 0 && BlocksEquivalent(_blocks, blocks);
-        if (sameBlocks)
+        // OCR jitter on animated backgrounds drops/adds a line or changes a word variant between passes, so the
+        // displayed card set would flicker. If the new cards are a subset of the shown cards (same translations,
+        // at most ~25% missing), keep the current overlay untouched. A genuinely new translation (dialogue line
+        // changed, new panel) is not a subset and updates immediately; wait for confirmation otherwise.
+        bool sameVisibleBlocks = force == 0 && _blocks.Count > 0 && blocks.Count > 0
+            && Math.Abs(blocks.Count - _blocks.Count) <= Math.Max(2, (int)Math.Ceiling(_blocks.Count * 0.35))
+            && blocks.All(nb => _blocks.Any(ob => string.Equals(ob.Translation, nb.Translation, StringComparison.Ordinal)));
+        if (sameVisibleBlocks)
         {
             Interlocked.Increment(ref _unchangedStreak);
+            _log($"[translate] unchanged screen (OCR jitter) lines={lines.Count} blocks={blocks.Count} shown={_blocks.Count} llmCalls={stats.LlmCalls}");
             SetStatus(_pendingConfirm.Count > 0 ? "รอข้อความนิ่ง…" : $"ข้อความเดิม — ไม่ต้องแปลใหม่ (OCR {_ocrMs} ms)");
             return;
         }
@@ -556,22 +607,36 @@ public sealed class TranslationEngine : IDisposable
         SetStatus(string.Join(" · ", parts));
     }
 
-    private static bool BlocksEquivalent(IReadOnlyList<TranslatedBlock> a, IReadOnlyList<TranslatedBlock> b)
+    /// <summary>Greedy line matching (exact normalized key or fuzzy OCR variant) used for screen stability/jitter checks.</summary>
+    private static (int Matched, int UnmatchedCurrent) MatchKeys(IReadOnlyList<string> current, IReadOnlyList<string> previous)
     {
-        if (a.Count != b.Count) return false;
-        for (int i = 0; i < a.Count; i++)
+        var used = new bool[previous.Count];
+        int matched = 0, unmatchedCurrent = 0;
+        foreach (var key in current)
         {
-            var x = a[i];
-            var y = b[i];
-            // OCR bounding boxes jitter by a few pixels on animated backgrounds; treat that as the same card.
-            if (!string.Equals(x.Source, y.Source, StringComparison.Ordinal)
-                || !string.Equals(x.Translation, y.Translation, StringComparison.Ordinal)
-                || Math.Abs(x.X - y.X) > 8 || Math.Abs(x.Y - y.Y) > 8
-                || Math.Abs(x.W - y.W) > 8 || Math.Abs(x.H - y.H) > 8
-                || Math.Abs(x.GlyphH - y.GlyphH) > 8) return false;
+            if (string.IsNullOrEmpty(key)) continue;
+            int found = -1;
+            for (int j = 0; j < previous.Count; j++)
+            {
+                if (used[j] || string.IsNullOrEmpty(previous[j])) continue;
+                if (key == previous[j] || TextNormalizer.IsFuzzyMatch(key, previous[j]))
+                {
+                    found = j;
+                    break;
+                }
+            }
+            if (found >= 0)
+            {
+                used[found] = true;
+                matched++;
+            }
+            else unmatchedCurrent++;
         }
-        return true;
+        return (matched, unmatchedCurrent);
     }
+
+    // Paid LLM rounds (text and Vision) are spaced at least 2x the OCR backoff (3.0 s default).
+    private long LlmCooldownMs => (long)(Math.Clamp(_s.Engine.OcrBackoffSec * 2, 1, 10) * 1000);
 
     private void RunVision(FrameSnapshot snap, bool manual)
     {
@@ -582,22 +647,35 @@ public sealed class TranslationEngine : IDisposable
             return;
         }
 
-        // Vision is expensive: an unchanged/near-unchanged image (water animation) must not call the provider again.
+        // Vision is expensive: an unchanged/near-unchanged image (water animation) must not call the provider again,
+        // and paid Vision calls respect the same LLM cooldown as text translation.
         var thumb = FrameDiff.Thumb(snap.Bgra, snap.Width, snap.Height);
-        if (!manual && _lastVisionThumb is not null)
+        if (!manual)
         {
-            var d = FrameDiff.Compare(_lastVisionThumb, thumb, 20);
-            long minGapMs = (long)(Math.Clamp(_s.Engine.OcrBackoffSec, 0.2, 10) * 1000);
-            int minFocus = Math.Min(_s.Engine.HiFocusThreshold, 40); // ~12% of one focus window
-            if (d.FocusMax < minFocus || Environment.TickCount64 - _lastVisionCallMs < minGapMs)
+            long nowMs = Environment.TickCount64;
+            bool inCooldown = nowMs - _lastLlmCallMs < LlmCooldownMs;
+            if (_lastVisionThumb is not null)
+            {
+                var d = FrameDiff.Compare(_lastVisionThumb, thumb, 20);
+                long minGapMs = (long)(Math.Clamp(_s.Engine.OcrBackoffSec, 0.2, 10) * 1000);
+                int minFocus = Math.Min(_s.Engine.HiFocusThreshold, 40); // ~12% of one focus window
+                if (d.FocusMax < minFocus || nowMs - _lastVisionCallMs < minGapMs)
+                {
+                    Interlocked.Increment(ref _unchangedStreak);
+                    SetStatus("ภาพเดิม — ไม่ต้องแปล Vision ใหม่");
+                    return;
+                }
+            }
+            if (inCooldown)
             {
                 Interlocked.Increment(ref _unchangedStreak);
-                SetStatus("ภาพเดิม — ไม่ต้องแปล Vision ใหม่");
+                SetStatus("รอช่วงเว้นการเรียก LLM…");
                 return;
             }
         }
         _lastVisionThumb = thumb;
         _lastVisionCallMs = Environment.TickCount64;
+        _lastLlmCallMs = _lastVisionCallMs;
 
         SetStatus("Vision กำลังอ่านภาพ…");
         var (boxes, ms, err, providerName) = _service.TranslateVisionAsync(snap, _cts.Token).GetAwaiter().GetResult();
