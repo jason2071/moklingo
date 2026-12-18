@@ -104,7 +104,7 @@
                         </Grid>
 
                         <!-- Inline model browser: opened by the "เลือกจากรายการ" buttons (or automatically when a provider with many models is fetched) -->
-                        <Border x:Name="PickerPanel" Visibility="Collapsed" Background="#0F1622" BorderBrush="{StaticResource CardBorder}"
+                        <Border x:Name="PickerPanel" Visibility="Collapsed" Background="#F7FAFD" BorderBrush="{StaticResource CardBorder}"
                                 BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,10,0,0">
                             <StackPanel>
                                 <DockPanel>
@@ -117,7 +117,7 @@
                                                Foreground="{StaticResource TextMuted}" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                                 </Grid>
                                 <TextBlock x:Name="PickerCountText" Style="{StaticResource Hint}" Margin="0,6,0,5"/>
-                                <ListBox x:Name="PickerList" Height="232" Background="#0B111B" BorderBrush="{StaticResource CardBorder}" BorderThickness="1"
+                                <ListBox x:Name="PickerList" Height="232" Background="#FFFFFF" BorderBrush="{StaticResource CardBorder}" BorderThickness="1"
                                          ItemContainerStyle="{StaticResource PickerItem}"
                                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"

@@ -70,7 +70,7 @@
 - แสดงสถานะ "กำลังแปล…" ใน Inspector ระหว่างรอ
 
 ## D-013 หน้าตั้งค่าและจัดการ (P1 M1, 2026-12-18)
-- **แอป WPF เดี่ยว** (`MokLingo.exe`, v0.2.0): ธีมเข้ม `ThemeMode="Dark"` + พาเลตต์/ปุ่ม/ListBox สไตล์ของเราเอง (ไม่พึ่ง resource ของ theme); tray icon วาดในโค้ด (ไม่มีไฟล์ .ico), single-instance mutex, เริ่มแบบ `--tray` ได้
+- **แอป WPF เดี่ยว** (`MokLingo.exe`, v0.2.0): พาเลตต์/ปุ่ม/ListBox สไตล์ของเราเอง (ไม่พึ่ง resource ของ theme) — เดิมธีมเข้ม `ThemeMode="Dark"` ต่อมาเปลี่ยนเป็น **ธีมสว่าง `ThemeMode="Light"` (ดู D-018)**; tray icon วาดในโค้ด (ไม่มีไฟล์ .ico), single-instance mutex, เริ่มแบบ `--tray` ได้
 - **7 หน้า**: ทั่วไป · ผู้ให้บริการ AI · การแปล & Engine · Overlay (preview สด) · คำศัพท์เฉพาะ (Glossary) · ปุ่มลัด · ข้อมูล & เกี่ยวกับ
 - **โมเดลข้อมูล** อยู่ที่ `MokLingo.Core/Settings/AppSettings.cs` (ObservableObject + System.Text.Json); `SettingsStore` เขียนแบบ atomic (temp + move), ไฟล์เสีย/ไม่มี → ค่าเริ่มต้น; `Normalize()` clamp ค่า + คืน preset providers
 - **คีย์ API**: `SecretStore` (App) เข้ารหัสทั้งก้อนด้วย DPAPI CurrentUser (entropy "MokLingo.Secrets.v1") → `secrets.dat`; key ต่อ provider = `provider.{Id}.apiKey`; ทดสอบแล้วว่าไฟล์ไม่มี plaintext และโหลดกลับได้หลัง restart
@@ -126,3 +126,10 @@
 - **ทดสอบจริงกับ Lust Island Village + LM Studio (google/gemma-4-e4b):** เปิด Inspector → เลือกเกม → เริ่มแปล: เมนูหลัก OCR 11 บรรทัด (58 ms) → LLM 2 คำขอ (10+1, 7.6 วิ) → 9 การ์ด; คลิก Settings ผ่าน overlay → ตรวจหน้าจอเปลี่ยนเอง → OCR 31→27 บรรทัด → LLM 3 คำขอ (5.8 วิ, cache 3) → 25 การ์ด; ครั้งถัดไป cache hit ไม่เรียก LLM; กดหยุดทำงานถูกต้อง
 - **ข้อจำกัดที่รู้ (ไว้ทำต่อ):** OCR hash jitter บนฉากอนิเมชัน → OCR poll ~1/วิ (ประมวลผลถูกและไม่มี LLM call เพิ่มถ้า cache ครบ); ยังไม่มี ROI / paragraph grouping / vision cache; Vision grounding ของ gemma-4-e4b ยังหยาบ
 - **ภาพ:** `docs/screenshots/09-inspector.png`; ภาพ overlay บนเกมเก็บในเครื่อง (gitignored): `spike/out/app_overlay_mainmenu.png`, `spike/out/app_overlay_settings.png`
+## D-018 เปลี่ยนเป็นธีมสว่าง (Light) (2026-12-18, ตาม feedback ผู้ใช้)
+- `App.xaml`: `ThemeMode="Dark"` → `"Light"` — คอนโทรลมาตรฐาน (TextBox/ComboBox/CheckBox/ScrollBar/Popup) เป็น Fluent Light อัตโนมัติ
+- พาเลตต์ใหม่: AppBg `#F2F4F8`, PanelBg/CardBg `#FFFFFF`, CardBorder `#DCE2EC`, TextPrimary `#1B2433`, TextMuted `#5E6B7E`, Accent `#157A66` (hover `#1B8C76`; ตัวอักษรขาวบน accent contrast ≈ 4.9:1), SelectedBg `#E1F1EC`; สีสถานะถูกใช้เป็นตัวอักษรบนพื้นขาวจึงทำเข้มขึ้น: Good `#12795B`, Warn `#9A5B00`, Bad `#B3261E`
+- ปุ่ม (template เอง): Secondary พื้น `#F5F7FB` (hover `#E9EEF6`), Ghost โปร่งใส (hover `#EEF2F8`), Danger พื้น `#FDEDEB` / ตัวอักษร `#9E2A22` (hover `#FBE0DD`); NavItem hover `#F1F4F9`, ProviderItem hover `#F3F6FA`; model picker panel `#F7FAFD` + list `#FFFFFF`
+- `OverlayPreview` ยังวาดฉากเกมจำลองสีเข้ม (cream/red/navy/gradient) โดยตั้งใจ — เป็นตัวอย่างพื้นที่เกม ไม่ใช่ธีมแอป; `OverlayWindow`/`OverlayText` (การ์ดบนเกม) ไม่เปลี่ยน
+- ทดสอบ: ไล่ทุกหน้า + model picker (OpenRouter → claude → 38 ผล) + Inspector (idle/กำลังทำงาน) + เริ่มแปลจริงบนเกม: glossary "New Game → เกมใหม่" ถูกส่งเข้า prompt (log `glossary=1`), cache key เปลี่ยนตาม glossary hash → miss แล้วเก็บใหม่ (cache=0 → รอบถัดไป cache=10, llmCalls=0)
+- อัปเดตภาพหน้าจอทั้ง 9 รูปใน `docs/screenshots/` เป็นธีมสว่าง (รวม `09-inspector.png` = สถานะกำลังทำงานจริง)
