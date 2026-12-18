@@ -4,50 +4,43 @@ using System.Windows.Media;
 using MokLingo.App.Engine;
 using MokLingo.App.Interop;
 using MokLingo.App.Overlay;
-using MokLingo.App.Services;
 
 namespace MokLingo.App;
 
 /// <summary>
-/// Control center / inspector (always on top, normal window): pick the game window, start/stop the engine,
-/// trigger "translate now" / "Vision once", toggle auto and overlay visibility, and inspect current translations
-/// (original + Thai, copy button) with live status and timing.
+/// Main window: pick the game window, start/stop the engine, trigger "translate now" / Vision, toggle auto and
+/// overlay visibility, and inspect the current translations (source -> Thai, copy). Kept minimal on purpose:
+/// one short state line in the header, status text only when there is something to say, no hotkey list
+/// (hotkeys are configurable in the settings window).
 /// </summary>
 public partial class InspectorWindow : Window
 {
     private readonly EngineHost _host;
-    private readonly SettingsSession _session;
     private bool _loading;
 
-    public InspectorWindow(EngineHost host, SettingsSession session)
+    public InspectorWindow(EngineHost host)
     {
         _host = host;
-        _session = session;
         InitializeComponent();
 
         _host.StatusChanged += OnStatus;
         _host.BlocksChanged += OnBlocks;
-        _session.Reloaded += OnSessionReloaded;
         Closed += (_, _) =>
         {
             _host.StatusChanged -= OnStatus;
             _host.BlocksChanged -= OnBlocks;
-            _session.Reloaded -= OnSessionReloaded;
         };
 
         RefreshTargets();
-        ApplyStatus(_host.LastStatus ?? StoppedStatus());
+        ApplyStatus(_host.LastStatus ?? IdleStatus());
         ApplyBlocks(_host.LastBlocks);
-        UpdateFooter();
     }
 
-    private EngineStatus StoppedStatus() => new(false, true, true, "", "", _session.Settings.Engine.Mode, "หยุดอยู่", false, 0, 0, 0, 0, 0, "");
+    private EngineStatus IdleStatus() => new(false, true, true, "", "", "", "", false, 0, 0, 0, 0, 0, "");
 
     private void OnStatus(EngineStatus st) => ApplyStatus(st);
 
     private void OnBlocks(IReadOnlyList<TranslatedBlock> blocks) => ApplyBlocks(blocks);
-
-    private void OnSessionReloaded() => UpdateFooter();
 
     private void RefreshTargets()
     {
@@ -75,7 +68,7 @@ public partial class InspectorWindow : Window
 
         if (TargetBox.SelectedItem is not WindowInfo target)
         {
-            MessageBox.Show("ยังไม่ได้เลือกหน้าต่างเกม — เปิดเกมก่อน แล้วกด \"รีเฟรช\"", "MokLingo", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("ยังไม่ได้เลือกหน้าต่างเกม — เปิดเกมก่อน แล้วกดรีเฟรช", "MokLingo", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -83,7 +76,7 @@ public partial class InspectorWindow : Window
         if (!ok)
         {
             MessageBox.Show("เริ่มแปลไม่ได้: " + error, "MokLingo", MessageBoxButton.OK, MessageBoxImage.Warning);
-            ApplyStatus(_host.LastStatus ?? StoppedStatus());
+            ApplyStatus(_host.LastStatus ?? IdleStatus());
         }
     }
 
@@ -123,28 +116,22 @@ public partial class InspectorWindow : Window
         OverlayButton.Content = st.OverlayVisible ? "ซ่อน overlay" : "แสดง overlay";
         StartStopButton.Content = st.Running ? "■ หยุด" : "▶ เริ่มแปล";
 
-        MessageText.Text = string.IsNullOrWhiteSpace(st.Message) ? (st.Running ? "พร้อม" : "หยุดอยู่") : st.Message;
-        MessageText.Foreground = Res(st.IsError ? "Warn" : "TextPrimary");
-        StatsText.Text = st.Running
-            ? $"OCR {st.OcrMs} ms · LLM {st.LlmMs} ms · จุดที่แปล {st.BlockCount} · cache {st.CacheHits} · LLM {st.LlmCalls} คำขอ"
-            : "";
-        ProviderText.Text = st.Running && st.Provider.Length > 0 ? st.Provider : "";
-        EngineInfoText.Text = st.Running
-            ? $"กำลังทำงาน • {st.TargetExe} • โหมด {ModeLabel(st.Mode)} • Auto {(st.Auto ? "เปิด" : "ปิด")} • overlay {(st.OverlayVisible ? "แสดง" : "ซ่อน")}"
-            : "ยังไม่เริ่ม — เลือกหน้าต่างเกมแล้วกด \"เริ่มแปล\"";
-    }
+        EngineInfoText.Text = st.Running ? "กำลังทำงาน" : "หยุดอยู่";
+        StateDot.Fill = Res(st.Running ? (st.IsError ? "Warn" : "Accent") : "TextMuted");
 
-    private static string ModeLabel(string mode) => mode switch
-    {
-        "vision" => "Vision",
-        "ocr+llm" => "OCR+LLM",
-        _ => "Hybrid (OCR+LLM)",
-    };
+        MessageText.Text = (st.Message ?? "").Trim();
+        MessageText.Foreground = Res(st.IsError ? "Warn" : "TextPrimary");
+        StatsText.Text = st.Running && (st.OcrMs > 0 || st.LlmMs > 0 || st.CacheHits > 0)
+            ? $"OCR {st.OcrMs} ms · LLM {st.LlmMs} ms · cache {st.CacheHits}"
+            : "";
+        StatusPanel.Visibility = MessageText.Text.Length == 0 && StatsText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void ApplyBlocks(IReadOnlyList<TranslatedBlock> blocks)
     {
         BlocksList.ItemsSource = null;
         BlocksList.ItemsSource = blocks;
+        EmptyHint.Visibility = blocks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void CopyBlock_Click(object sender, RoutedEventArgs e)
@@ -153,14 +140,6 @@ public partial class InspectorWindow : Window
         {
             try { Clipboard.SetText(b.Translation); } catch { /* clipboard busy: ignore */ }
         }
-    }
-
-    private void UpdateFooter()
-    {
-        var hotkeys = _host.RegisteredHotkeys();
-        var text = hotkeys.Count > 0 ? "ปุ่มลัด: " + string.Join(" · ", hotkeys) : "ปุ่มลัดยังไม่ได้ลงทะเบียน";
-        if (!string.IsNullOrEmpty(_host.LastHotkeyWarning)) text += "\n⚠ " + _host.LastHotkeyWarning;
-        FooterText.Text = text + "\noverlay จะแสดงเฉพาะเมื่อหน้าต่างเกมอยู่ด้านหน้า (ตั้งได้ที่หน้า ทั่วไป)";
     }
 
     private Brush Res(string key) => (Brush)FindResource(key);

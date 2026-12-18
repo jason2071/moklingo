@@ -150,3 +150,12 @@
 - ลบปุ่ม "เปิด Inspector" ใน footer ของ `SettingsWindow` + handler `OpenInspector_Click` (Inspector เป็นหน้าหลักอยู่แล้ว หน้าตั้งค่าเป็นหน้ารอง — ไม่ต้องมีปุ่มย้อนกลับ)
 - ทางเปิด Inspector: เปิดแอป (หน้าหลัก), tray → "เปิด Inspector (ควบคุมการแปล)" / ดับเบิลคลิกไอคอน, หรือ `Ctrl+Alt+I`; ปุ่ม "ตั้งค่า" ใน header ของ Inspector → เปิดหน้าตั้งค่า
 - อัปเดตภาพหน้าจอ `docs/screenshots/01..08` (footer ไม่มีปุ่มเปิด Inspector แล้ว) — 09-inspector ไม่เปลี่ยน
+## D-022 ปรับ Inspector ให้สะอาด/มินิมอล (2026-12-18, ตาม feedback ผู้ใช้)
+- **ลบ** footer ปุ่มลัดทั้งหมด (ไม่โชว์ hotkey ใน Inspector — ปุ่มลัดยังลงทะเบียนทำงานจริงเหมือนเดิม, แก้ได้ที่หน้าตั้งค่าในอนาคต); ลบข้อความ provider และ stats ที่ไม่จำเป็น
+- **Header:** "MokLingo Inspector" + บรรทัดสถานะสั้น ๆ (จุดสี + "หยุดอยู่"/"กำลังทำงาน") + ปุ่ม "ตั้งค่า" — เอาข้อความยาว (ชื่อ exe/โหมด/Auto/overlay) ออก เพราะเห็นจาก checkbox/ปุ่มอยู่แล้ว
+- **ปุ่ม/ป้าย:** "Vision once" → "Vision"; checkbox "แปลอัตโนมัติเมื่อข้อความเปลี่ยน" → "แปลอัตโนมัติ"; ปุ่มรีเฟรชเป็นไอคอน "↻" (ToolTip "รีเฟรชรายชื่อหน้าต่าง", AutomationProperties.Name="รีเฟรช")
+- **Status:** ซ่อนเมื่อไม่มีอะไรต้องบอก (idle/หยุดปกติ = ว่าง) — แสดงเฉพาะข้อความล่าสุด/error + stats บรรทัดเดียว "OCR x ms · LLM y ms · cache z"
+- **Stats = รอบแปลล่าสุด** (cache 10 = หน้านี้ใช้ cache 10 บรรทัด; ไม่ใช่ยอดสะสมที่บวมจาก OCR poll) — `TranslationEngine` เปลี่ยน `_cacheHits`/`_llmCalls`/`_llmMs` เป็นค่าของรอบล่าสุด; ข้อความ "แปลแล้ว N จุด · cache 10" (ไม่ให้มี " ·" ค้างท้าย)
+- **Empty state:** ข้อความ "ยังไม่มีการแปล" กลางการ์ดรายการเมื่อยังไม่มีบล็อก
+- Window ย่อเป็น 440×600; `InspectorWindow` ไม่ต้องใช้ `SettingsSession` แล้ว (ctor รับแค่ `EngineHost`)
+- ทดสอบ: idle / กำลังทำงาน / หยุดแล้ว + รันบนเกมจริง (cache 10, LLM 0 ms) + อัปเดตภาพ `09-inspector.png` (สถานะกำลังทำงาน) — build 0 warning, tests 61/61

@@ -79,7 +79,7 @@ public partial class App : Application
         if (_host is null || _session is null) return;
         if (_inspector is null)
         {
-            _inspector = new InspectorWindow(_host, _session);
+            _inspector = new InspectorWindow(_host);
             _inspector.Closed += (_, _) => _inspector = null;
             _inspector.Show();
         }

@@ -458,9 +458,10 @@ public sealed class TranslationEngine : IDisposable
 
         SetStatus("กำลังแปล…");
         var (translated, stats) = _service.TranslateLinesAsync(lines, _cts.Token).GetAwaiter().GetResult();
-        _llmCalls += stats.LlmCalls;
-        if (stats.LlmCalls > 0) _llmMs = stats.LlmMs;
-        _cacheHits += stats.FromCache;
+        // Status shows the numbers of the latest translation round (cache hits / LLM calls of this screen), not a running total.
+        _llmCalls = stats.LlmCalls;
+        _llmMs = stats.LlmMs;
+        _cacheHits = stats.FromCache;
 
         var blocks = new List<TranslatedBlock>();
         foreach (var t in translated)
@@ -493,8 +494,10 @@ public sealed class TranslationEngine : IDisposable
         _blocks = blocks;
         RaiseBlocks();
         PushOverlay(snap.Width, snap.Height);
-        var cachedNote = stats.FromCache > 0 ? $" · cache {stats.FromCache}" : "";
-        SetStatus($"แปลแล้ว {blocks.Count} จุด{cachedNote} · {(_llmCalls > 0 ? $"LLM {stats.LlmCalls} คำขอ" : "")}");
+        var parts = new List<string> { $"แปลแล้ว {blocks.Count} จุด" };
+        if (stats.LlmCalls > 0) parts.Add($"LLM {stats.LlmCalls} คำขอ");
+        if (stats.FromCache > 0) parts.Add($"cache {stats.FromCache}");
+        SetStatus(string.Join(" · ", parts));
     }
 
     private void RunVision(FrameSnapshot snap, bool manual)
@@ -508,7 +511,8 @@ public sealed class TranslationEngine : IDisposable
 
         SetStatus("Vision กำลังอ่านภาพ…");
         var (boxes, ms, err, providerName) = _service.TranslateVisionAsync(snap, _cts.Token).GetAwaiter().GetResult();
-        _llmCalls++;
+        _llmCalls = 1;
+        _cacheHits = 0;
         _llmMs = ms;
         if (err is not null)
         {
