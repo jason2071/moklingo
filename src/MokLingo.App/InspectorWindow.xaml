@@ -21,6 +21,7 @@
             <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="8" Background="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0">
                 <TextBlock Text="M" FontSize="17" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
+            <Button DockPanel.Dock="Right" Content="ตั้งค่า" Style="{StaticResource GhostButton}" Padding="10,5" VerticalAlignment="Top" Margin="8,2,0,0" Click="OpenSettings_Click"/>
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="MokLingo Inspector" FontSize="17" FontWeight="SemiBold"/>
                 <TextBlock x:Name="EngineInfoText" Style="{StaticResource Hint}" Margin="0,2,0,0" Text="ยังไม่เริ่ม — เลือกหน้าต่างเกมแล้วกด &quot;เริ่มแปล&quot;"/>

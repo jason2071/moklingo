@@ -62,6 +62,9 @@ public partial class InspectorWindow : Window
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshTargets();
 
+    /// <summary>The settings window is the secondary window: opened from here (or the tray menu).</summary>
+    private void OpenSettings_Click(object sender, RoutedEventArgs e) => ((App)Application.Current).ShowSettings();
+
     private void StartStop_Click(object sender, RoutedEventArgs e)
     {
         if (_host.LastStatus is { Running: true })

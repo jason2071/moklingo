@@ -50,11 +50,13 @@ public partial class App : Application
             _window = new SettingsWindow(_session);
             _tray = new TrayIconService(ShowInspector, ShowSettings, ExitApp);
 
-            // Normal launch opens the settings window; "--tray" starts hidden (for autostart later).
+            // Normal launch opens the MAIN window = Inspector (control center). The settings window is secondary:
+            // opened from the Inspector's "ตั้งค่า" button, the tray menu, or Ctrl+Alt+I / F1-style flows.
+            // "--tray" starts hidden (for autostart later).
             if (e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase))
                 AppLog.Info("started hidden in tray (--tray)");
             else
-                ShowSettings();
+                ShowInspector();
         }
         catch (Exception ex)
         {
