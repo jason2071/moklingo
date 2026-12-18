@@ -164,3 +164,18 @@
 - Targets: `help` (default) · `build` · `test` · `run` · `run-tray` (depends on build) · `publish` (single-file self-contained Release `-r $(RID) -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none` → `artifacts/publish/MokLingo.exe`) · `spike` (P0 spike project) · `clean` (dotnet clean solution+spike, ลบ artifacts/publish) · `rebuild` · `check` (build+test); options `CONFIG=Debug|Release`, `RID=win-x64|win-arm64`
 - ทดสอบแล้ว: `make help`, `make build`, `make test` (61/61), `make clean`, `make spike`, `make publish` → `MokLingo.exe` 73.8 MB ไฟล์เดียว, รันด้วย `--tray` ได้ (hotkeys + tray ทำงาน), `make run-tray` ทำงาน
 - README อัปเดตหัวข้อ Build เป็น Makefile (มีคำสั่ง dotnet ตรง ๆ กำกับไว้ด้วย)
+## D-024 แก้บั๊ก "แปลรัว" บนหน้าจออนิเมชัน + cache ไม่ทน OCR เพี้ยน (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** อยู่หน้าเดิม (เมนูหลักมีคลื่นอนิเมชัน) แต่เรียก LLM ซ้ำเรื่อย ๆ ทีละ 1–2 บรรทัด; สลับเมนู ↔ หน้าตั้งค่าแล้วแปลใหม่ทุกครั้ง
+- **สาเหตุ (จาก log + cache.db จริง):** Windows OCR บนพื้นหลังอนิเมชันอ่านข้อความเพี้ยนไม่ซ้ำกันทุกครั้ง — "Horny Waifus" กลายเป็น 15+ แบบ (`Horoy Waifus>`, `Horny Waifu*.`, `Horny"Waifus,`, `Herpy waifusa.` …); cache key เดิมเป็น hash ของข้อความดิบ → ทุก variant เป็น key ใหม่ → LLM ถูกเรียกต่อ variant; และพบว่า target default ตอนเกมไม่เปิดไปเลือก explorer.exe (Program Manager / File Explorer) → แปลหน้าต่าง explorer ด้วย
+- **แก้ (Core):**
+  - `TextNormalizer.CacheKey`: เก็บเฉพาะตัวอักษร/ตัวเลข (lowercase) ตัดช่องว่าง/เครื่องหมาย → `Horoy; Waifus>.` == `horoy waifus` == `Horoy Waifus`; `TranslationCache.SourceHash` ใช้ CacheKey → screen hash + cache key ทนต่อ jitter เครื่องหมาย/ตัวพิมพ์/ช่องว่าง
+  - `TextNormalizer.IsFuzzyMatch` / `Similarity` (normalized Levenshtein ≥ 0.84, key ≥ 6 ตัว, ผลต่างความยาว ≤ max(2, 20%)) → `horoywaifus` จับ `hornywaifus`, `closeiesc` จับ `closeesc`
+  - `TranslationCache.GetScope` + `TranslationService.TranslateRoundAsync`: exact key → fuzzy reuse จาก cache (in-memory ต่อ scope) → ถ้ายังไม่เจอต้อง "ยืนยัน" (key ต้องอยู่ใน confirmedKeys = รอบ OCR ก่อนหน้า) จึงส่ง LLM; ข้อความ flicker จึงไม่ถึง LLM; คืน UnconfirmedKeys ให้ engine
+- **แก้ (Engine):** `TranslationEngine` เก็บ `_prevKeys`/`_pendingConfirm`/`_confirmRequest`; screen hash จาก CacheKey; มี unconfirmed → ขอ confirm poll ทันที (WGC thread เห็น `_confirmRequest` แล้วโพสต์ snapshot; worker ผ่าน hash-gate เพราะ `_pendingConfirm.Count > 0`) → รอบถัดไปยืนยันแล้วค่อยเรียก LLM; manual "แปลทันที" ข้าม gate; log `[translate] … exact= fuzzy= llmCalls= unconfirmed=`
+- **แก้ (Inspector/WindowFinder):** ตัด explorer.exe และ shell windows (SearchHost, StartMenuExperienceHost, ShellExperienceHost, TextInputHost, LockApp, SystemSettings) ออกจากรายการ target; Inspector ไม่ auto-pick หน้าต่างแรก — เลือกเฉพาะ `LastTargetExe` ที่ตรง (ไม่งั้น placeholder "เลือกหน้าต่างเกม…")
+- **ทดสอบจริง (Lust Island Village, LM Studio gemma-4-e4b, ~70 วิ):**
+  - เมนูหลัก 16 วิ (คลื่นอนิเมชัน): OCR ~20 รอบ ทุกรอบ llmCalls=0 (exact+fuzzy); variant เดี่ยวถูกกันเป็น unconfirmed (ไม่เรียก LLM)
+  - คลิก Settings ครั้งแรก: 27 บรรทัด → fuzzy 25 (จาก cache เดิม), unconfirmed 2 → confirm poll → LLM 1 คำขอ (2 items, 2.66 วิ) → 25 การ์ด
+  - กลับเมนู 14 วิ: llmCalls=0 ทุกรอบ; เข้า Settings อีกครั้ง: exact=2 fuzzy=25 llmCalls=0
+  - รวมทั้ง session: LLM เรียก 1 ครั้ง (2 items) เทียบ log เดิมที่เรียกซ้ำหลายสิบครั้ง
+- unit tests 79/79 (เพิ่ม CacheKey / IsFuzzyMatch / Similarity / SourceHash normalized / GetScope)

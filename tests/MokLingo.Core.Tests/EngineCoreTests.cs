@@ -243,11 +243,71 @@ public class TranslationCacheTests : IDisposable
     }
 
     [Fact]
-    public void SourceHash_IgnoresWhitespaceAndCaseIsSignificant()
+    public void SourceHash_IsOcrNoiseTolerant_CaseSpaceAndPunctuationInsensitive()
     {
         Assert.Equal(TranslationCache.SourceHash("New  Game"), TranslationCache.SourceHash(" New Game "));
-        Assert.NotEqual(TranslationCache.SourceHash("New Game"), TranslationCache.SourceHash("new game"));
+        Assert.Equal(TranslationCache.SourceHash("New Game"), TranslationCache.SourceHash("new game."));
+        Assert.Equal(TranslationCache.SourceHash("Horoy; Waifus>."), TranslationCache.SourceHash("horoy waifus"));
+        Assert.Equal(TranslationCache.SourceHash("Settings"), TranslationCache.SourceHash("Settings!"));
+        Assert.NotEqual(TranslationCache.SourceHash("New Game"), TranslationCache.SourceHash("New Games"));
         Assert.Equal("", TranslationCache.SourceHash("   "));
+        Assert.Equal("", TranslationCache.SourceHash("---"));
+    }
+
+    [Fact]
+    public void GetScope_ReturnsOnlyEntriesOfThatScope()
+    {
+        using var cache = new TranslationCache(_dbPath);
+        cache.PutMany("http://localhost:1235/v1", "model-a", "en", "th", "g1", new[] { ("New Game", "เกมใหม่"), ("Quit", "ออก") });
+        cache.PutMany("http://localhost:1235/v1", "model-a", "en", "th", "g2", new[] { ("Settings", "ตั้งค่า") });
+        cache.PutMany("http://localhost:1235/v1", "model-b", "en", "th", "g1", new[] { ("Memories", "ความทรงจำ") });
+
+        var scope = cache.GetScope("http://localhost:1235/v1/", "model-a", "en", "th", "g1");
+
+        Assert.Equal(2, scope.Count);
+        Assert.Contains(scope, s => s.SourceText == "New Game" && s.Translation == "เกมใหม่");
+        Assert.Contains(scope, s => s.SourceText == "Quit" && s.Translation == "ออก");
+    }
+}
+
+public class OcrVariantMatchingTests
+{
+    [Theory]
+    [InlineData("Horoy; Waifus>.", "horoywaifus")]
+    [InlineData("  New   Game!! ", "newgame")]
+    [InlineData("Close I Esc", "closeiesc")]
+    [InlineData("Settings.", "settings")]
+    [InlineData("日本語", "日本語")]
+    [InlineData("", "")]
+    [InlineData("---", "")]
+    public void CacheKey_KeepsLettersAndDigitsOnly(string input, string expected)
+    {
+        Assert.Equal(expected, TextNormalizer.CacheKey(input));
+    }
+
+    [Theory]
+    [InlineData("horoywaifus", "hornywaifus", true)]      // one wrong character
+    [InlineData("horoywaifuss", "horoywaifus", true)]     // one extra character
+    [InlineData("closeiesc", "closeesc", true)]           // "Close I Esc" vs "Close Esc"
+    [InlineData("lustislandvillagehomywaifus", "lustislandvillagehornywaifus", true)]
+    [InlineData("horoywaifus", "horoywaifus", true)]
+    [InlineData("on", "off", false)]                      // too short for fuzzy
+    [InlineData("game", "games", false)]                  // too short for fuzzy
+    [InlineData("settings", "continue", false)]           // different words
+    [InlineData("newgame", "game", false)]                // too different in length
+    public void IsFuzzyMatch_MatchesSmallOcrErrors_ForLongKeysOnly(string a, string b, bool expected)
+    {
+        Assert.Equal(expected, TextNormalizer.IsFuzzyMatch(a, b));
+    }
+
+    [Fact]
+    public void Similarity_IsNormalizedLevenshtein()
+    {
+        Assert.Equal(1.0, TextNormalizer.Similarity("abc", "abc"));
+        Assert.Equal(0.0, TextNormalizer.Similarity("abc", ""));
+        Assert.Equal(1.0, TextNormalizer.Similarity("", ""));
+        Assert.Equal(2.0 / 3.0, TextNormalizer.Similarity("abc", "abd"), 6);
+        Assert.True(TextNormalizer.Similarity("horoywaifus", "hornywaifus") > 0.9);
     }
 }
 

@@ -78,7 +78,10 @@ public sealed class TranslationEngine : IDisposable
     private volatile bool _auto = true;
     private volatile bool _showOverlay = true;
     private volatile bool _running;
-    private string _lastTextHash = "";
+    private string _lastScreenHash = "";
+    private HashSet<string> _prevKeys = new(StringComparer.Ordinal);        // cache keys seen in the previous OCR pass
+    private HashSet<string> _pendingConfirm = new(StringComparer.Ordinal);  // misses waiting to be seen a second time
+    private int _confirmRequest;                                            // worker -> WGC thread: run one more OCR pass soon
     private IReadOnlyList<TranslatedBlock> _blocks = Array.Empty<TranslatedBlock>();
 
     // stats / status
@@ -132,7 +135,10 @@ public sealed class TranslationEngine : IDisposable
 
         _stop = false;
         _running = true;
-        _lastTextHash = "";
+        _lastScreenHash = "";
+        _prevKeys.Clear();
+        _pendingConfirm.Clear();
+        Interlocked.Exchange(ref _confirmRequest, 0);
         _blocks = Array.Empty<TranslatedBlock>();
         _prevThumb = null;
         _refThumb = null;
@@ -266,7 +272,9 @@ public sealed class TranslationEngine : IDisposable
             _prevThumb = null;
             _refThumb = null;
             Array.Clear(_stableCounts);
-            _lastTextHash = "";
+            _lastScreenHash = "";
+            _prevKeys.Clear();
+            _pendingConfirm.Clear();
             _ui.BeginInvoke(new Action(() =>
             {
                 if (!_stop) ClearBlocks();
@@ -312,7 +320,10 @@ public sealed class TranslationEngine : IDisposable
         }
 
         bool auto = _auto;
-        if (force == 0 && (!auto || !trigger)) return;
+        // "Confirmation poll": the worker saw lines that are not translated yet (OCR flicker / new text) and wants one
+        // more OCR pass soon to verify they are stable before calling the LLM.
+        int confirm = Interlocked.Exchange(ref _confirmRequest, 0);
+        if (force == 0 && (!auto || (!trigger && confirm == 0))) return;
 
         if (strong || force != 0)
         {
@@ -430,6 +441,9 @@ public sealed class TranslationEngine : IDisposable
         if (lines.Count == 0)
         {
             Interlocked.Exchange(ref _unchangedStreak, 0);
+            _lastScreenHash = "";
+            _prevKeys.Clear();
+            _pendingConfirm.Clear();
             bool fallback = mode == EngineSettings.ModeHybrid && _s.Engine.AutoVisionFallback && force == 0 && VisionAvailable();
             if (fallback)
             {
@@ -437,34 +451,43 @@ public sealed class TranslationEngine : IDisposable
                 RunVision(snap, manual: false);
                 return;
             }
-            _lastTextHash = "";
             _log($"[ocr] {rawLines.Count} raw → 0 usable lines ({_ocrMs} ms)");
             ClearBlocks();
             SetStatus($"ไม่พบข้อความที่แปลได้บนหน้าจอนี้ (OCR {_ocrMs} ms)");
             return;
         }
 
-        string norm = TextNormalizer.Normalize(string.Join("\n", lines.Select(l => l.Text)));
-        string hash = TextNormalizer.Sha(norm);
-        _log($"[ocr] {rawLines.Count} raw → {lines.Count} lines ({_ocrMs} ms) hash={hash}");
-        if (force == 0 && hash == _lastTextHash)
+        // Screen hash over OCR-noise-tolerant keys (case / punctuation / spacing insensitive), so punctuation jitter
+        // does not count as a screen change.
+        var keys = lines.Select(l => TextNormalizer.CacheKey(l.Text)).ToList();
+        string screenHash = TextNormalizer.Sha(string.Join("\n", keys));
+        _log($"[ocr] {rawLines.Count} raw → {lines.Count} lines ({_ocrMs} ms) screen={screenHash}");
+        if (force == 0 && screenHash == _lastScreenHash && _pendingConfirm.Count == 0)
         {
             Interlocked.Increment(ref _unchangedStreak);
             SetStatus($"ข้อความเดิม — ไม่ต้องแปลใหม่ (OCR {_ocrMs} ms)");
             return;
         }
         Interlocked.Exchange(ref _unchangedStreak, 0);
-        _lastTextHash = hash;
+        _lastScreenHash = screenHash;
 
         SetStatus("กำลังแปล…");
-        var (translated, stats) = _service.TranslateLinesAsync(lines, _cts.Token).GetAwaiter().GetResult();
+        // Manual "translate now" (force != 0) skips the confirmation gate. Otherwise only lines that were already present
+        // in the previous OCR pass are sent to the LLM; new / flickering lines wait for the next pass (confirm poll).
+        IReadOnlySet<string>? confirmedKeys = force != 0 ? null : _prevKeys;
+        var roundResult = _service.TranslateRoundAsync(lines, confirmedKeys, _cts.Token).GetAwaiter().GetResult();
+        var stats = roundResult.Stats;
         // Status shows the numbers of the latest translation round (cache hits / LLM calls of this screen), not a running total.
         _llmCalls = stats.LlmCalls;
         _llmMs = stats.LlmMs;
         _cacheHits = stats.FromCache;
 
+        _prevKeys = new HashSet<string>(keys.Where(k => k.Length > 0), StringComparer.Ordinal);
+        _pendingConfirm = new HashSet<string>(roundResult.UnconfirmedKeys, StringComparer.Ordinal);
+        if (_pendingConfirm.Count > 0) Interlocked.Exchange(ref _confirmRequest, 1);
+
         var blocks = new List<TranslatedBlock>();
-        foreach (var t in translated)
+        foreach (var t in roundResult.Lines)
         {
             if (t.Line.W <= 0 || t.Line.H <= 0) continue;
             var tr = (t.Translation ?? "").Trim();
@@ -476,11 +499,18 @@ public sealed class TranslationEngine : IDisposable
                 t.Line.X - 3, t.Line.Y - 3, t.Line.W + 6, t.Line.H + 6, t.Line.H,
                 std <= ColorSampler.MaxRingStd ? rgb : null));
         }
-        _log($"[translate] lines={lines.Count} blocks={blocks.Count} cache={stats.FromCache} llmCalls={stats.LlmCalls} missing={stats.Missing} llmMs={stats.LlmMs}");
+        _log($"[translate] lines={lines.Count} blocks={blocks.Count} exact={roundResult.ExactHits} fuzzy={stats.FuzzyHits} llmCalls={stats.LlmCalls} unconfirmed={roundResult.UnconfirmedLines} missing={stats.Missing} llmMs={stats.LlmMs}");
 
         if (blocks.Count == 0)
         {
-            bool anyTranslated = translated.Any(t => !string.IsNullOrWhiteSpace(t.Translation));
+            if (roundResult.UnconfirmedLines > 0)
+            {
+                // Only flickering / brand-new lines: nothing to show yet, the confirm poll will verify them.
+                ClearBlocks();
+                SetStatus("รอข้อความนิ่ง…");
+                return;
+            }
+            bool anyTranslated = roundResult.Lines.Any(t => !string.IsNullOrWhiteSpace(t.Translation));
             if (!anyTranslated)
             {
                 SetStatus("แปลไม่สำเร็จ — ตรวจผู้ให้บริการ/คีย์ API (ดู log)", isError: true);
@@ -540,7 +570,9 @@ public sealed class TranslationEngine : IDisposable
         }
 
         _blocks = blocks;
-        _lastTextHash = "";
+        _lastScreenHash = "";
+        _prevKeys.Clear();
+        _pendingConfirm.Clear();
         RaiseBlocks();
         PushOverlay(snap.Width, snap.Height);
         SetStatus($"Vision แปลแล้ว {blocks.Count} จุด · {ms} ms");

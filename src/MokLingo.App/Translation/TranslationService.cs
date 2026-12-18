@@ -12,6 +12,7 @@ public sealed class TranslationStats
 {
     public int Total;
     public int FromCache;
+    public int FuzzyHits;
     public int LlmCalls;
     public int Missing;
     public long LlmMs;
@@ -19,9 +20,23 @@ public sealed class TranslationStats
     public string Model = "";
 }
 
+public sealed class TranslationRoundResult
+{
+    public List<TranslatedLine> Lines = new();
+    public TranslationStats Stats = new();
+    /// <summary>Cache keys of lines that are not translated yet because they were not seen in two consecutive OCR passes.</summary>
+    public List<string> UnconfirmedKeys = new();
+    public int UnconfirmedLines;
+
+    public int ExactHits => Stats.FromCache - Stats.FuzzyHits;
+}
+
 /// <summary>
-/// Translates OCR lines through the configured provider: cache lookup -> batched LLM requests (with glossary terms
-/// injected only for the lines that contain them) -> retry of missing ids -> cache store. Also runs Vision requests.
+/// Translates OCR lines through the configured provider.
+/// Cache lookup is OCR-noise tolerant: keys are lower-case letters+digits only, so punctuation/spacing/case jitter
+/// hits the same entry; near-identical OCR variants (1-2 wrong characters) reuse a cached translation through fuzzy
+/// matching. Lines that are neither cached nor fuzzy-matched are only sent to the LLM when the caller confirms them
+/// (i.e. the same key was already present in the previous OCR pass) — flickering misreads never reach the LLM.
 /// </summary>
 public sealed class TranslationService
 {
@@ -30,6 +45,7 @@ public sealed class TranslationService
     private readonly Func<string, string> _secret;
     private readonly TranslationCache _cache;
     private readonly Action<string> _log;
+    private readonly Dictionary<string, List<(string Key, string Translation)>> _scopeMemory = new(StringComparer.Ordinal);
 
     public TranslationService(AppSettings settings, string gameKey, Func<string, string> secretLookup, TranslationCache cache, Action<string> log)
     {
@@ -40,9 +56,17 @@ public sealed class TranslationService
         _log = log;
     }
 
-    public async Task<(List<TranslatedLine> Lines, TranslationStats Stats)> TranslateLinesAsync(IReadOnlyList<TextLine> lines, CancellationToken ct)
+    /// <summary>
+    /// One OCR pass. <paramref name="confirmedKeys"/> = cache keys that already appeared in the previous OCR pass
+    /// (null = allow every line, used for manual "translate now"). Lines not in cache / not fuzzy / not confirmed are
+    /// returned untranslated and listed in <see cref="TranslationRoundResult.UnconfirmedKeys"/>.
+    /// </summary>
+    public async Task<TranslationRoundResult> TranslateRoundAsync(IReadOnlyList<TextLine> lines, IReadOnlySet<string>? confirmedKeys, CancellationToken ct)
     {
-        var stats = new TranslationStats { Total = lines.Count };
+        var round = new TranslationRoundResult();
+        var stats = round.Stats;
+        stats.Total = lines.Count;
+
         var provider = _s.Providers.FirstOrDefault(p => p.IsDefaultText && p.Enabled)
             ?? throw new InvalidOperationException("ยังไม่ได้ตั้งค่าผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ (ต้องมีผู้ให้บริการที่เปิดใช้)");
         if (string.IsNullOrWhiteSpace(provider.Model))
@@ -54,7 +78,9 @@ public sealed class TranslationService
         var dst = _s.General.TargetLanguage;
         var terms = PromptBuilder.ActiveTerms(_s.Glossary, _gameKey);
         var glossaryHash = PromptBuilder.GlossaryHash(terms);
+        var scopeId = $"{provider.BaseUrl.Trim().TrimEnd('/')}|{provider.Model.Trim()}|{src}|{dst}|{glossaryHash}";
 
+        var keys = lines.Select(l => TextNormalizer.CacheKey(l.Text)).ToList();
         var translations = new string[lines.Count];
         var fromCache = new bool[lines.Count];
 
@@ -69,10 +95,12 @@ public sealed class TranslationService
             cached = new Dictionary<string, string>();
         }
 
-        var pending = new List<int>();
+        // 1) exact (normalized-key) cache hits
+        var missing = new List<int>();
         for (int i = 0; i < lines.Count; i++)
         {
-            if (cached.TryGetValue(TranslationCache.SourceHash(lines[i].Text), out var tr) && !string.IsNullOrWhiteSpace(tr))
+            var key = keys[i];
+            if (key.Length > 0 && cached.TryGetValue(TextNormalizer.Sha(key), out var tr) && !string.IsNullOrWhiteSpace(tr))
             {
                 translations[i] = tr;
                 fromCache[i] = true;
@@ -80,82 +108,146 @@ public sealed class TranslationService
             }
             else
             {
-                pending.Add(i);
+                missing.Add(i);
             }
         }
 
-        var options = new LlmClientOptions
+        // 2) fuzzy hits (OCR variants) + 3) confirmation gate for the remaining misses
+        var eligible = new List<int>();
+        var unconfirmed = new List<string>();
+        if (missing.Count > 0)
         {
-            BaseUrl = provider.BaseUrl,
-            ApiKey = _secret(provider.SecretKey),
-            Model = provider.Model,
-            Temperature = _s.Engine.Temperature,
-            MaxTokens = _s.Engine.MaxTokens,
-            TimeoutSec = _s.Engine.RequestTimeoutSec,
-        };
-        int batchSize = Math.Clamp(_s.Engine.TextBatchSize, 1, 30);
-
-        for (int round = 0; round < 2 && pending.Count > 0; round++)
-        {
-            var stillMissing = new List<int>();
-            int size = round == 0 ? batchSize : Math.Max(1, batchSize / 2);
-            foreach (var chunk in Chunk(pending, size))
+            var memory = EnsureScopeMemory(scopeId, provider, src, dst, glossaryHash);
+            foreach (var i in missing)
             {
-                ct.ThrowIfCancellationRequested();
-                var ids = Enumerable.Range(0, chunk.Count).ToList();
-                var texts = chunk.Select(i => lines[i].Text).ToList();
-                var matched = PromptBuilder.MatchForBatch(terms, texts);
-                var system = PromptBuilder.BuildSystemPrompt(src, dst, _s.Engine.CustomPrompt, matched);
-                var user = PromptBuilder.BuildUserContent(ids.Select(k => (k, texts[k])).ToList());
+                var key = keys[i];
+                if (key.Length == 0) continue;
 
-                var res = await LlmClient.ChatAsync(options, system, user, ct);
-                stats.LlmCalls++;
-                stats.LlmMs += res.LatencyMs;
-                if (!res.Ok)
+                (string Key, string Translation)? best = null;
+                double bestSim = 0;
+                foreach (var entry in memory)
                 {
-                    _log($"[llm] round={round + 1} items={chunk.Count} ok=False err={res.Error}");
-                    stillMissing.AddRange(chunk);
+                    if (entry.Key == key) { best = entry; bestSim = 1; break; }
+                    if (!TextNormalizer.IsFuzzyMatch(key, entry.Key)) continue;
+                    double sim = TextNormalizer.Similarity(key, entry.Key);
+                    if (sim > bestSim && !string.IsNullOrWhiteSpace(entry.Translation))
+                    {
+                        bestSim = sim;
+                        best = entry;
+                    }
+                }
+
+                if (best is not null)
+                {
+                    translations[i] = best.Value.Translation;
+                    fromCache[i] = true;
+                    stats.FromCache++;
+                    stats.FuzzyHits++;
                     continue;
                 }
 
-                _log($"[llm] round={round + 1} items={chunk.Count} latency={res.LatencyMs}ms finish={res.FinishReason} glossary={matched.Count} usage={OneLine(res.Usage)}");
-                List<LlmItemResult> items;
-                try
+                if (confirmedKeys is null || confirmedKeys.Contains(key))
                 {
-                    items = LlmResponseParser.ParseItems(res.Content);
+                    eligible.Add(i);
                 }
-                catch (Exception ex)
+                else
                 {
-                    _log("[llm] parse error: " + ex.Message + " content=" + OneLine(LlmClient.Trunc(res.Content, 300)));
-                    items = new List<LlmItemResult>();
-                }
-
-                var map = new Dictionary<int, string>();
-                foreach (var it in items) map[it.Id] = it.Translation;
-                for (int k = 0; k < chunk.Count; k++)
-                {
-                    if (map.TryGetValue(k, out var tr) && !string.IsNullOrWhiteSpace(tr)) translations[chunk[k]] = tr.Trim();
-                    else stillMissing.Add(chunk[k]);
+                    unconfirmed.Add(key);
+                    round.UnconfirmedLines++;
                 }
             }
-            pending = stillMissing;
         }
-        stats.Missing = pending.Count;
 
+        // 4) batched LLM for confirmed misses (retry missing ids once as half-size batches)
+        if (eligible.Count > 0)
+        {
+            var options = new LlmClientOptions
+            {
+                BaseUrl = provider.BaseUrl,
+                ApiKey = _secret(provider.SecretKey),
+                Model = provider.Model,
+                Temperature = _s.Engine.Temperature,
+                MaxTokens = _s.Engine.MaxTokens,
+                TimeoutSec = _s.Engine.RequestTimeoutSec,
+            };
+            int batchSize = Math.Clamp(_s.Engine.TextBatchSize, 1, 30);
+            var pending = eligible;
+
+            for (int roundNo = 0; roundNo < 2 && pending.Count > 0; roundNo++)
+            {
+                var stillMissing = new List<int>();
+                int size = roundNo == 0 ? batchSize : Math.Max(1, batchSize / 2);
+                foreach (var chunk in Chunk(pending, size))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var ids = Enumerable.Range(0, chunk.Count).ToList();
+                    var texts = chunk.Select(i => lines[i].Text).ToList();
+                    var matched = PromptBuilder.MatchForBatch(terms, texts);
+                    var system = PromptBuilder.BuildSystemPrompt(src, dst, _s.Engine.CustomPrompt, matched);
+                    var user = PromptBuilder.BuildUserContent(ids.Select(k => (k, texts[k])).ToList());
+
+                    var res = await LlmClient.ChatAsync(options, system, user, ct);
+                    stats.LlmCalls++;
+                    stats.LlmMs += res.LatencyMs;
+                    if (!res.Ok)
+                    {
+                        _log($"[llm] round={roundNo + 1} items={chunk.Count} ok=False err={res.Error}");
+                        stillMissing.AddRange(chunk);
+                        continue;
+                    }
+
+                    _log($"[llm] round={roundNo + 1} items={chunk.Count} latency={res.LatencyMs}ms finish={res.FinishReason} glossary={matched.Count} usage={OneLine(res.Usage)}");
+                    List<LlmItemResult> items;
+                    try
+                    {
+                        items = LlmResponseParser.ParseItems(res.Content);
+                    }
+                    catch (Exception ex)
+                    {
+                        _log("[llm] parse error: " + ex.Message + " content=" + OneLine(LlmClient.Trunc(res.Content, 300)));
+                        items = new List<LlmItemResult>();
+                    }
+
+                    var map = new Dictionary<int, string>();
+                    foreach (var it in items) map[it.Id] = it.Translation;
+                    for (int k = 0; k < chunk.Count; k++)
+                    {
+                        if (map.TryGetValue(k, out var tr) && !string.IsNullOrWhiteSpace(tr)) translations[chunk[k]] = tr.Trim();
+                        else stillMissing.Add(chunk[k]);
+                    }
+                }
+                pending = stillMissing;
+            }
+        }
+
+        // 5) store new translations (normalized cache keys) + update the in-memory fuzzy candidates
         var toStore = new List<(string Source, string Translation)>();
         for (int i = 0; i < lines.Count; i++)
             if (!fromCache[i] && !string.IsNullOrWhiteSpace(translations[i]))
                 toStore.Add((lines[i].Text, translations[i]));
+
         if (toStore.Count > 0)
         {
             try { _cache.PutMany(provider.BaseUrl, provider.Model, src, dst, glossaryHash, toStore); }
             catch (Exception ex) { _log("[cache] put failed: " + ex.Message); }
+            var memory = EnsureScopeMemory(scopeId, provider, src, dst, glossaryHash);
+            foreach (var (source, translation) in toStore)
+            {
+                var key = TextNormalizer.CacheKey(source);
+                if (key.Length > 0) memory.Add((key, translation));
+            }
         }
 
-        var result = new List<TranslatedLine>(lines.Count);
+        int stillMissingCount = 0;
         for (int i = 0; i < lines.Count; i++)
-            result.Add(new TranslatedLine(lines[i], translations[i] ?? "", fromCache[i]));
-        return (result, stats);
+        {
+            bool has = !string.IsNullOrWhiteSpace(translations[i]);
+            if (!has) stillMissingCount++;
+            round.Lines.Add(new TranslatedLine(lines[i], translations[i] ?? "", fromCache[i]));
+        }
+        stats.Missing = stillMissingCount;
+        round.UnconfirmedKeys = unconfirmed.Distinct(StringComparer.Ordinal).ToList();
+        return round;
     }
 
     public async Task<(List<VisionBox> Boxes, long Ms, string? Error, string ProviderName)> TranslateVisionAsync(FrameSnapshot snap, CancellationToken ct)
@@ -187,6 +279,26 @@ public sealed class TranslationService
         {
             return (new List<VisionBox>(), res.LatencyMs, "parse: " + ex.Message, provider.Name);
         }
+    }
+
+    private List<(string Key, string Translation)> EnsureScopeMemory(string scopeId, ProviderConfig provider, string src, string dst, string glossaryHash)
+    {
+        if (_scopeMemory.TryGetValue(scopeId, out var memory)) return memory;
+        memory = new List<(string, string)>();
+        try
+        {
+            foreach (var (text, tr) in _cache.GetScope(provider.BaseUrl, provider.Model, src, dst, glossaryHash))
+            {
+                var key = TextNormalizer.CacheKey(text);
+                if (key.Length > 0 && !string.IsNullOrWhiteSpace(tr)) memory.Add((key, tr));
+            }
+        }
+        catch (Exception ex)
+        {
+            _log("[cache] scope load failed: " + ex.Message);
+        }
+        _scopeMemory[scopeId] = memory;
+        return memory;
     }
 
     private static IEnumerable<List<int>> Chunk(List<int> source, int size)

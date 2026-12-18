@@ -11,6 +11,14 @@ public sealed record WindowInfo(IntPtr Hwnd, string Title, string ExeName, int P
 
 internal static class WindowFinder
 {
+    // Shell / desktop windows are never good translation targets (desktop "Program Manager", File Explorer,
+    // Start menu, search, ...). Without this the engine could accidentally translate the desktop or a folder window.
+    private static readonly HashSet<string> SkipExes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe",
+        "textinputhost.exe", "lockapp.exe", "systemsettings.exe",
+    };
+
     public static List<WindowInfo> ListVisible()
     {
         var list = new List<WindowInfo>();
@@ -33,6 +41,7 @@ internal static class WindowFinder
             string exe = "";
             try { exe = Process.GetProcessById((int)pid).ProcessName + ".exe"; } catch { /* elevated / gone */ }
             if (exe.Length == 0) return true;
+            if (SkipExes.Contains(exe)) return true;
 
             list.Add(new WindowInfo(hwnd, title.Trim(), exe, (int)pid, rect, client));
             return true;

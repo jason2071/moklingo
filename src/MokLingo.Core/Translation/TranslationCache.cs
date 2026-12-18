@@ -171,11 +171,31 @@ public sealed class TranslationCache : IDisposable
         }
     }
 
-    /// <summary>Hash of the normalized source text (cache key part).</summary>
+    /// <summary>Hash of the OCR-noise-tolerant cache key (lower-case letters+digits only): "Settings." == "settings" == "Settings".</summary>
     public static string SourceHash(string sourceText)
     {
-        var norm = TextNormalizer.Normalize(sourceText);
-        return norm.Length == 0 ? "" : TextNormalizer.Sha(norm);
+        var key = TextNormalizer.CacheKey(sourceText);
+        return key.Length == 0 ? "" : TextNormalizer.Sha(key);
+    }
+
+    /// <summary>All cached translations for one scope (used by the service for fuzzy matching of OCR variants in memory).</summary>
+    public List<(string SourceText, string Translation)> GetScope(string baseUrl, string model, string srcLang, string dstLang, string glossaryHash)
+    {
+        var list = new List<(string, string)>();
+        lock (_gate)
+        {
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT source_text, translation FROM translations WHERE provider=@prov AND model=@model AND src_lang=@src AND dst_lang=@dst AND glossary_hash=@gh";
+            cmd.Parameters.AddWithValue("@prov", baseUrl.Trim().TrimEnd('/'));
+            cmd.Parameters.AddWithValue("@model", model.Trim());
+            cmd.Parameters.AddWithValue("@src", srcLang);
+            cmd.Parameters.AddWithValue("@dst", dstLang);
+            cmd.Parameters.AddWithValue("@gh", glossaryHash);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) list.Add((reader.GetString(0), reader.GetString(1)));
+        }
+        return list;
     }
 
     public void Dispose()

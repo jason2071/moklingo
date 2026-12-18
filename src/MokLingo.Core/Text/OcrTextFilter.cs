@@ -38,6 +38,65 @@ public static class TextNormalizer
     /// <summary>Short stable hash (lower-case hex) of a normalized string.</summary>
     public static string Sha(string s) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)), 0, 12).ToLowerInvariant();
+
+    /// <summary>
+    /// Aggressive key for cache lookups and text-change detection: lower-case letters and digits only
+    /// (spaces and punctuation are dropped). Unifies OCR jitter like "Horoy; Waifus>." / "Horoy Waifus"
+    /// or "Settings." / "Settings" / "settings".
+    /// </summary>
+    public static string CacheKey(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new StringBuilder(s.Length);
+        foreach (var ch in s)
+        {
+            if (char.IsLetterOrDigit(ch)) sb.Append(char.ToLowerInvariant(ch));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Normalized Levenshtein similarity (1 = identical, 0 = nothing in common).</summary>
+    public static double Similarity(string? a, string? b)
+    {
+        a ??= "";
+        b ??= "";
+        if (a.Length == 0 && b.Length == 0) return 1;
+        if (a.Length == 0 || b.Length == 0) return 0;
+        if (a == b) return 1;
+
+        var prev = new int[b.Length + 1];
+        var cur = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++) prev[j] = j;
+        for (int i = 1; i <= a.Length; i++)
+        {
+            cur[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                cur[j] = Math.Min(Math.Min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            (prev, cur) = (cur, prev);
+        }
+        return 1.0 - (double)prev[b.Length] / Math.Max(a.Length, b.Length);
+    }
+
+    public const double FuzzyThreshold = 0.84;
+    public const int FuzzyMinLength = 6;
+
+    /// <summary>
+    /// True when two cache keys differ only by a small OCR error (1-2 characters for typical labels).
+    /// Short keys and big length differences are never fuzzy-matched (so "on"/"off" or "new game"/"new games"-like
+    /// short labels don't collide accidentally... length is still checked loosely for long keys).
+    /// </summary>
+    public static bool IsFuzzyMatch(string? keyA, string? keyB)
+    {
+        if (string.IsNullOrEmpty(keyA) || string.IsNullOrEmpty(keyB)) return false;
+        if (keyA.Length < FuzzyMinLength || keyB.Length < FuzzyMinLength) return false;
+        if (keyA == keyB) return true;
+        int maxLen = Math.Max(keyA.Length, keyB.Length);
+        if (Math.Abs(keyA.Length - keyB.Length) > Math.Max(2, maxLen / 5)) return false;
+        return Similarity(keyA, keyB) >= FuzzyThreshold;
+    }
 }
 
 /// <summary>

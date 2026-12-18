@@ -48,9 +48,20 @@ public partial class InspectorWindow : Window
         var list = _host.ListTargets().ToList();
         _loading = true;
         TargetBox.ItemsSource = list;
-        var pick = list.FirstOrDefault(w => string.Equals(w.ExeName, wanted, StringComparison.OrdinalIgnoreCase)) ?? list.FirstOrDefault();
-        TargetBox.SelectedItem = pick;
+        // Only pre-select the last game that was translated; never auto-pick an arbitrary window
+        // (the shell/desktop windows are already filtered out, anything else must be chosen on purpose).
+        TargetBox.SelectedItem = string.IsNullOrWhiteSpace(wanted)
+            ? null
+            : list.FirstOrDefault(w => string.Equals(w.ExeName, wanted, StringComparison.OrdinalIgnoreCase));
         _loading = false;
+        UpdateTargetPlaceholder();
+    }
+
+    private void TargetBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateTargetPlaceholder();
+
+    private void UpdateTargetPlaceholder()
+    {
+        TargetPlaceholder.Visibility = TargetBox.SelectedItem is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshTargets();
