@@ -203,3 +203,12 @@
 - **สาเหตุ:** cache เก่ามีหลาย variant ของข้อความเดียวกันแต่คำแปลไทยคนละแบบ; OCR แต่ละรอบอ่าน variant ต่างกัน → exact cache hit ได้คำแปลต่างกัน → `sameVisibleBlocks` (เทียบค่า translation ตรงๆ) ไม่จับเป็น jitter → `ShowBlocks` วาดการ์ดใหม่ทุก pass
 - **แก้ (TranslationEngine):** เพิ่ม candidate stability gate — ถ้าการ์ดชุดใหม่ต่างจากที่แสดงอยู่น้อย (`changeRatio < 35%` และจำนวนต่างไม่เกิน max(2, 35%)) และรอบนั้นไม่มี LLM call ใหม่ จะยังไม่สลับการ์ด; เก็บ `_candidateBlocks` + `_candidateSinceMs` ต้องได้ชุดการ์ดเดิมต่อเนื่องอย่างน้อย `2 × OcrBackoffSec` (default 3 วิ, clamp 1.5–6 วิ) จึงสลับ; ถ้าเป็น big change หรือมี `LlmCalls > 0` (ข้อความใหม่แปลเสร็จ) สลับทันที; manual `force != 0` ข้าม gate; `sameVisibleBlocks`/candidate wait ไม่เรียก `PushOverlay`/`RaiseBlocks`
 - **ทดสอบ E2E เมนูเกม (16 วิ):** หลังรอบแรก `jitter=6`, `candidate=3`, `llm=0`; การ์ดที่แสดงไม่ถูกวาดใหม่ระหว่าง jitter/candidate; build 0 warning, tests 86/86
+## D-028 ปรับความไว (responsive) โดยยังกันแปลรัว/การ์ดเด้ง (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** หลังเพิ่ม gate กัน jitter หลายชั้น แอปช้าลงไม่ทันใจเมื่อเทียบกับแอปแปลทั่วไป (รอ stable หลายรอบ + cooldown 3 วิ + poll backoff)
+- **แก้:**
+  - Cache scope เป็น **v2** (`TranslationService`: `"v2|" + glossaryHash + prompt`) — ไม่ใช้แถว cache เก่าที่มี variant คำแปลไทยไม่ตรงกัน (ต้นเหตุการ์ดเด้ง); สร้างแถว canonical ใหม่หนึ่งรายการต่อข้อความ (ครั้งแรกของแต่ละหน้าจะเรียก LLM หนึ่งครั้ง แล้ว cache ใช้ได้เร็ว)
+  - `majorScreenChange`: เปลี่ยนหน้าจอชัดเจน (มีบรรทัดใหม่ ≥2 และ ≥50% ของจอ) ส่ง LLM ได้ทันทีโดยไม่ต้องรอ whole-screen confirm; เปลี่ยนเล็กน้อย (บทสนทนา 1 บรรทัด/HUD) ยังต้อง match รอบก่อน + confirm
+  - Confirm poll มีเลนเร็วของตัวเอง (`_nextConfirmAllowedMs` 250 ms) ไม่รอ poll backoff; strong change มีเลนเร็ว 300 ms (`_nextStrongAllowedMs`) และรีเซ็ต `_nextPollAllowedMs` เป็น ≤500 ms
+  - LLM cooldown ลดจาก 3.0 วิ → 0.75 วิ (`0.5 × OcrBackoffSec`, clamp 0.5–2 วิ)
+  - Candidate stability ของการ์ดเปลี่ยนเล็กน้อย: ต้องได้ชุดเดิม 2 รอบติด + อายุ ≥300 ms (จากเดิม 3 วิ) — ยังกัน variant เด้งบนเมนู แต่เปลี่ยนหน้า cache จริงเร็วขึ้น
+- **ทดสอบ E2E เมนูเกม (1280×720, LM Studio):** ครั้งแรก LLM 1 คำขอ (10 items, 3.9 วิ) → ได้ 8 การ์ด; หลังจากนั้นทุก pass เป็น `unchanged screen (OCR jitter)` ไม่มี LLM/repaint เพิ่ม; build 0 warning, tests 86/86

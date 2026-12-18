@@ -78,12 +78,12 @@ public sealed class TranslationService
         var dst = _s.General.TargetLanguage;
         var terms = PromptBuilder.ActiveTerms(_s.Glossary, _gameKey);
         var glossaryHash = PromptBuilder.GlossaryHash(terms);
-        // Changing the custom prompt changes the translation style, so it must invalidate cached results.
-        // Empty prompt keeps the original glossary hash so existing cache entries stay valid.
+        // Cache format version v2: earlier cache files contain many OCR-garbage variants of the same label with
+        // different translations (which made overlay cards flicker). Ignore them and rebuild one canonical entry
+        // per label. Changing the custom prompt also changes the translation style, so it is part of the hash.
         var customPrompt = (_s.Engine.CustomPrompt ?? "").Trim();
-        var cacheHash = customPrompt.Length == 0
-            ? glossaryHash
-            : TextNormalizer.Sha(glossaryHash + "|prompt|" + TextNormalizer.Normalize(customPrompt));
+        var cacheHash = TextNormalizer.Sha("v2|" + glossaryHash
+            + (customPrompt.Length == 0 ? "" : "|prompt|" + TextNormalizer.Normalize(customPrompt)));
         var scopeId = $"{provider.BaseUrl.Trim().TrimEnd('/')}|{provider.Model.Trim()}|{src}|{dst}|{cacheHash}";
 
         var keys = lines.Select(l => TextNormalizer.CacheKey(l.Text)).ToList();
