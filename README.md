@@ -33,7 +33,7 @@ dotnet run --project src/MokLingo.App -- --tray # เริ่มแบบซ่
 | หน้า | ปรับอะไรได้ |
 |---|---|
 | **ทั่วไป** | ภาษาต้นทาง/เป้าหมาย, เริ่มซ่อนลง tray, แสดง overlay เฉพาะเมื่อเกมอยู่ด้านหน้า |
-| **ผู้ให้บริการ AI** | LM Studio / OpenRouter / Ollama / เพิ่มผู้ให้บริการเอง (OpenAI-compatible): Base URL, API Key (เข้ารหัส DPAPI), ปุ่ม "ทดสอบ & ดึงรายการโมเดล" (เรียก `/models` จริง), เลือกโมเดลข้อความ/Vision, ตั้งค่าเริ่มต้น, เปิด/ปิด, ลบ |
+| **ผู้ให้บริการ AI** | LM Studio / OpenRouter / Ollama / เพิ่มผู้ให้บริการเอง (OpenAI-compatible): Base URL, API Key (เข้ารหัส DPAPI), ปุ่ม "ทดสอบ & ดึงรายการโมเดล" (เรียก `/models` จริง), **ตัวเลือกรายการโมเดลแบบค้นหาได้ — เรียงตามชื่อ (ชื่อ provider มาก่อน), แสดง context length, กรองเฉพาะโมเดลที่ให้ข้อความออก, ค้นหาได้หลายคำ เช่น `gemini flash`** (OpenRouter ~472 โมเดลเปิดรายการให้อัตโนมัติ; LM Studio มีโมเดลเดียวเลือกให้เลย), ตั้งค่าเริ่มต้น, เปิด/ปิด, ลบ |
 | **การแปล & Engine** | โหมด (Hybrid / OCR+LLM / Vision), สวิตช์ Vision อัตโนมัติ + คำเตือนความเป็นส่วนตัว, batch, max tokens, temperature, timeout, custom prompt, ค่าการตรวจจับข้อความ (sample/debounce/stable/HiFocus/HiStable/activity/poll/backoff) |
 | **Overlay** | ฟอนต์, ขนาดเทียบต้นฉบับ (%), ย่อได้ต่ำสุด, ขนาดต่ำสุด/สูงสุด, ความทึบการ์ด, padding, มุมโค้ง, สุ่มสีพื้นหลัง/ปิด, สีการ์ดสำรอง, สีตัวอักษรอัตโนมัติ/กำหนดเอง — **พร้อม preview สด** ที่วาดด้วยกฎเดียวกับ overlay จริง |
 | **คำศัพท์เฉพาะ (Glossary)** | เพิ่ม/แก้/ลบ/เปิด-ปิด รายการต่อเกม (`*` = ทุกเกม หรือชื่อ exe), กรองตามเกม, นำเข้า/ส่งออก CSV (UTF-8 BOM) |
@@ -51,7 +51,11 @@ dotnet run --project src/MokLingo.App -- --tray # เริ่มแบบซ่
 |---|---|
 | ![Overlay](docs/screenshots/04-overlay.png) | ![Providers](docs/screenshots/02-providers.png) |
 
-ดูครบทุกหน้าได้ที่ `docs/screenshots/` (01-general, 02-providers, 03-engine, 04-overlay, 05-glossary, 06-hotkeys, 07-about)
+| ตัวเลือกโมเดล (ค้นหา + เรียงตามชื่อ) |
+|---|
+| ![Model picker](docs/screenshots/08-model-picker.png) |
+
+ดูครบทุกหน้าได้ที่ `docs/screenshots/` (01-general, 02-providers, 03-engine, 04-overlay, 05-glossary, 06-hotkeys, 07-about, 08-model-picker)
 
 ## Providers เริ่มต้น
 

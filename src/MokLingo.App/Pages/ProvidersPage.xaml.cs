@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MokLingo.App.Services;
 using MokLingo.Core.Settings;
 
@@ -9,7 +10,11 @@ namespace MokLingo.App.Pages;
 
 public partial class ProvidersPage : SettingsPageBase
 {
+    private readonly Dictionary<string, List<ModelInfo>> _catalog = new(StringComparer.OrdinalIgnoreCase);
     private ProviderConfig? _current;
+    private List<ModelInfo> _models = new();
+    private bool _pickerOpen;
+    private bool _pickerForVision;
 
     public ProvidersPage(SettingsSession session) : base(session)
     {
@@ -34,18 +39,19 @@ public partial class ProvidersPage : SettingsPageBase
     private void ShowProvider(ProviderConfig? p)
     {
         _current = p;
+        _models = p is not null && _catalog.TryGetValue(p.Id, out var cached) ? cached : new List<ModelInfo>();
         Init(() =>
         {
             FormPanel.IsEnabled = p is not null;
+            ClosePickerCore();
+            UpdateModelButtons();
             if (p is null) return;
 
             NameBox.Text = p.Name;
             UrlBox.Text = p.BaseUrl;
             ApiKeyBox.Password = Session.Secrets.Get(p.SecretKey);
             KeyStatus.Text = SecretStatusText(p);
-            ModelBox.ItemsSource = null;
             ModelBox.Text = p.Model;
-            VisionModelBox.ItemsSource = null;
             VisionModelBox.Text = p.VisionModel;
             DefaultTextBox.IsChecked = p.IsDefaultText;
             DefaultVisionBox.IsChecked = p.IsDefaultVision;
@@ -53,7 +59,10 @@ public partial class ProvidersPage : SettingsPageBase
             DeleteButton.Visibility = p.IsPreset ? Visibility.Collapsed : Visibility.Visible;
             TestStatus.Text = "";
             TestStatus.Foreground = Res("TextMuted");
+            ModelInfoText.Text = "";
+            SearchHint.Visibility = Visibility.Visible;
         });
+        UpdateModelInfoText();
     }
 
     private string SecretStatusText(ProviderConfig p) =>
@@ -129,38 +138,29 @@ public partial class ProvidersPage : SettingsPageBase
 
             TestStatus.Foreground = Res(result.Ok ? "Good" : "Warn");
             TestStatus.Text = result.Ok ? $"{result.Message} • {result.LatencyMs} ms" : $"ไม่สำเร็จ: {result.Message}";
-
             if (!result.Ok) return;
 
-            var typedModel = ModelBox.Text ?? "";
-            var typedVision = VisionModelBox.Text ?? "";
-            Init(() =>
+            _models = result.Models.ToList();
+            _catalog[provider.Id] = _models;
+            Init(UpdateModelButtons);
+
+            if (_models.Count == 1 && string.IsNullOrWhiteSpace(provider.Model))
             {
-                ModelBox.ItemsSource = result.Models;
-                VisionModelBox.ItemsSource = result.Models;
-                ModelBox.Text = string.IsNullOrWhiteSpace(typedModel) && result.Models.Count > 0 ? result.Models[0] : typedModel;
-                VisionModelBox.Text = typedVision;
-            });
-            var picked = (ModelBox.Text ?? "").Trim();
-            if (string.IsNullOrWhiteSpace(provider.Model) && picked.Length > 0)
-            {
-                provider.Model = picked;
+                // Single text model (LM Studio): pick it automatically.
+                provider.Model = _models[0].Id;
+                Init(() => ModelBox.Text = provider.Model);
                 Session.MarkDirty();
             }
+            else if (_models.Count > 1 && string.IsNullOrWhiteSpace(provider.Model))
+            {
+                // Many models (OpenRouter: 400+): open the sorted, searchable list right away.
+                OpenPicker(forVision: false);
+            }
+            UpdateModelInfoText();
         }
         finally
         {
             FetchButton.IsEnabled = true;
-        }
-    }
-
-    private void ModelBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (Loading || _current is null) return;
-        if (ModelBox.SelectedItem is string s && _current.Model != s)
-        {
-            _current.Model = s;
-            Session.MarkDirty();
         }
     }
 
@@ -171,17 +171,8 @@ public partial class ProvidersPage : SettingsPageBase
         if (_current.Model == text) return;
         _current.Model = text;
         Init(() => ModelBox.Text = text);
+        UpdateModelInfoText();
         Session.MarkDirty();
-    }
-
-    private void VisionModelBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (Loading || _current is null) return;
-        if (VisionModelBox.SelectedItem is string s && _current.VisionModel != s)
-        {
-            _current.VisionModel = s;
-            Session.MarkDirty();
-        }
     }
 
     private void VisionModelBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
@@ -193,6 +184,151 @@ public partial class ProvidersPage : SettingsPageBase
         Init(() => VisionModelBox.Text = text);
         Session.MarkDirty();
     }
+
+    private void UpdateModelInfoText()
+    {
+        var p = _current;
+        if (p is null || _models.Count == 0 || string.IsNullOrWhiteSpace(p.Model))
+        {
+            ModelInfoText.Text = "";
+            return;
+        }
+        var info = _models.FirstOrDefault(m => string.Equals(m.Id, p.Model, StringComparison.OrdinalIgnoreCase));
+        ModelInfoText.Text = info is null
+            ? "id นี้ไม่อยู่ในรายการที่ดึงมา (พิมพ์เองได้)"
+            : string.IsNullOrEmpty(info.ContextText) ? info.DisplayName : $"{info.DisplayName} · {info.ContextText}";
+    }
+
+    // ---------------------------------------------------------------- searchable model picker
+
+    private void UpdateModelButtons()
+    {
+        bool has = _models.Count > 0;
+        ModelPickButton.IsEnabled = has;
+        VisionPickButton.IsEnabled = has;
+        var label = has ? $"เลือกจากรายการ ({_models.Count:N0})" : "เลือกจากรายการ";
+        ModelPickButton.Content = label;
+        VisionPickButton.Content = label;
+    }
+
+    private void ClosePickerCore()
+    {
+        _pickerOpen = false;
+        PickerPanel.Visibility = Visibility.Collapsed;
+        PickerList.ItemsSource = null;
+        if (SearchBox.Text.Length > 0) SearchBox.Text = "";
+        SearchHint.Visibility = Visibility.Visible;
+    }
+
+    private void OpenPicker(bool forVision)
+    {
+        if (_current is null || _models.Count == 0) return;
+        _pickerForVision = forVision;
+        _pickerOpen = true;
+        PickerTitle.Text = forVision ? "เลือกโมเดลสำหรับ Vision" : "เลือกโมเดลสำหรับแปลข้อความ";
+        var preselect = forVision ? _current.VisionModel : _current.Model;
+
+        Init(() =>
+        {
+            PickerPanel.Visibility = Visibility.Visible;
+            if (SearchBox.Text.Length > 0) SearchBox.Text = "";
+            RefreshPickerList(preselect);
+        });
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            SearchBox.Focus();
+            Keyboard.Focus(SearchBox);
+            SearchHint.Visibility = Visibility.Collapsed;
+            // Focusing the search box makes the ScrollViewer scroll minimally (list ends up below the fold),
+            // so scroll once more after layout settles: the whole picker (search box + list) is visible.
+            Dispatcher.BeginInvoke(new Action(() => PickerPanel.BringIntoView()), DispatcherPriority.ApplicationIdle);
+        }), DispatcherPriority.Input);
+    }
+
+    private void RefreshPickerList(string? preselectId)
+    {
+        if (_models.Count == 0)
+        {
+            PickerList.ItemsSource = null;
+            PickerCountText.Text = "";
+            return;
+        }
+
+        var filtered = ModelCatalog.Filter(_models, SearchBox.Text);
+        PickerList.ItemsSource = filtered;
+        PickerCountText.Text = filtered.Count == _models.Count
+            ? $"ทั้งหมด {_models.Count:N0} โมเดล · เรียงตามชื่อ (พิมพ์เพื่อกรอง)"
+            : $"พบ {filtered.Count:N0} จาก {_models.Count:N0} โมเดล · เรียงตามชื่อ";
+
+        if (!string.IsNullOrWhiteSpace(preselectId))
+        {
+            var cur = filtered.FirstOrDefault(m => string.Equals(m.Id, preselectId, StringComparison.OrdinalIgnoreCase));
+            if (cur is not null)
+            {
+                PickerList.SelectedItem = cur;
+                PickerList.ScrollIntoView(cur);
+            }
+        }
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (Loading || !_pickerOpen) return;
+        Init(() => RefreshPickerList(null));
+        SearchHint.Visibility = SearchBox.Text.Length == 0 && !SearchBox.IsKeyboardFocused ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SearchBox_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        SearchHint.Visibility = Visibility.Collapsed;
+    }
+
+    private void SearchBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void PickerList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Loading || !_pickerOpen || _current is null) return;
+        if (PickerList.SelectedItem is not ModelInfo m) return;
+
+        var provider = _current;
+        if (_pickerForVision)
+        {
+            if (provider.VisionModel != m.Id)
+            {
+                provider.VisionModel = m.Id;
+                Session.MarkDirty();
+            }
+            Init(() =>
+            {
+                VisionModelBox.Text = m.Id;
+                ClosePickerCore();
+            });
+        }
+        else
+        {
+            if (provider.Model != m.Id)
+            {
+                provider.Model = m.Id;
+                Session.MarkDirty();
+            }
+            Init(() =>
+            {
+                ModelBox.Text = m.Id;
+                ClosePickerCore();
+            });
+        }
+        UpdateModelInfoText();
+    }
+
+    private void ModelPick_Click(object sender, RoutedEventArgs e) => OpenPicker(forVision: false);
+
+    private void VisionPick_Click(object sender, RoutedEventArgs e) => OpenPicker(forVision: true);
+
+    private void PickerClose_Click(object sender, RoutedEventArgs e) => Init(ClosePickerCore);
 
     // ---------------------------------------------------------------- flags
 
@@ -253,6 +389,7 @@ public partial class ProvidersPage : SettingsPageBase
         if (_current is null || _current.IsPreset) return;
         var p = _current;
         Session.Secrets.Remove(p.SecretKey);
+        _catalog.Remove(p.Id);
         Session.Settings.Providers.Remove(p);
         _current = null;
         Session.MarkDirty();

@@ -78,7 +78,10 @@ public partial class SettingsWindow : Window
     {
         if (_session.Save(out var errors))
         {
-            foreach (var p in _pages) p.Reload();
+            // Reload only the pages whose displayed text gets normalized on save (Overlay hex colours, Hotkeys
+            // "alt+ctrl+t" -> "Ctrl+Alt+T"). Other pages keep their UI state (provider test result, open picker, ...).
+            _pages[3].Reload();
+            _pages[5].Reload();
             StatusText.Foreground = Res("Good");
             StatusText.Text = $"บันทึกแล้ว • {_session.LastSavedAt:HH:mm:ss} • {AppPaths.SettingsFile}";
             AppLog.Info("settings saved");

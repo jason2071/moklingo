@@ -158,6 +158,9 @@ public sealed class ProviderConfig : ObservableObject
     [JsonIgnore] public bool IsPreset => Id is "lmstudio" or "openrouter" or "ollama";
     [JsonIgnore] public string SecretKey => $"provider.{Id}.apiKey";
     [JsonIgnore] public string EffectiveVisionModel => string.IsNullOrWhiteSpace(VisionModel) ? Model : VisionModel;
+
+    /// <summary>Used by UI Automation / screen readers as the list item name.</summary>
+    public override string ToString() => string.IsNullOrWhiteSpace(Name) ? Id : Name;
 }
 
 public sealed class GlossaryEntry : ObservableObject

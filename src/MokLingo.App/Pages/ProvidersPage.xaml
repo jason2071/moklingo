@@ -1,6 +1,16 @@
 <pages:SettingsPageBase xmlns:pages="clr-namespace:MokLingo.App.Pages" x:Class="MokLingo.App.Pages.ProvidersPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <pages:SettingsPageBase.Resources>
+        <Style x:Key="PickerItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <!-- Screen readers / UI Automation read the friendly model name instead of the record's ToString(). -->
+            <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+        </Style>
+    </pages:SettingsPageBase.Resources>
+
     <Grid Margin="28,24,28,24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -71,10 +81,65 @@
                         </Grid>
 
                         <TextBlock Text="โมเดล (สำหรับแปลข้อความ)" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="ModelBox" IsEditable="True" SelectionChanged="ModelBox_SelectionChanged" LostKeyboardFocus="ModelBox_LostKeyboardFocus"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="ModelBox" LostKeyboardFocus="ModelBox_LostKeyboardFocus"/>
+                            <Button x:Name="ModelPickButton" Grid.Column="1" Content="เลือกจากรายการ" Style="{StaticResource GhostButton}"
+                                    Margin="8,0,0,0" IsEnabled="False" Click="ModelPick_Click"/>
+                        </Grid>
+                        <TextBlock x:Name="ModelInfoText" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
 
                         <TextBlock Text="โมเดล Vision (เว้นว่าง = ใช้โมเดลเดียวกับข้อความ)" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="VisionModelBox" IsEditable="True" SelectionChanged="VisionModelBox_SelectionChanged" LostKeyboardFocus="VisionModelBox_LostKeyboardFocus"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="VisionModelBox" LostKeyboardFocus="VisionModelBox_LostKeyboardFocus"/>
+                            <Button x:Name="VisionPickButton" Grid.Column="1" Content="เลือกจากรายการ" Style="{StaticResource GhostButton}"
+                                    Margin="8,0,0,0" IsEnabled="False" Click="VisionPick_Click"/>
+                        </Grid>
+
+                        <!-- Inline model browser: opened by the "เลือกจากรายการ" buttons (or automatically when a provider with many models is fetched) -->
+                        <Border x:Name="PickerPanel" Visibility="Collapsed" Background="#0F1622" BorderBrush="{StaticResource CardBorder}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,10,0,0">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="ปิด" Style="{StaticResource GhostButton}" Padding="10,3" Click="PickerClose_Click"/>
+                                    <TextBlock x:Name="PickerTitle" Text="เลือกโมเดล" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <Grid Margin="0,8,0,0">
+                                    <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" GotKeyboardFocus="SearchBox_GotKeyboardFocus" LostKeyboardFocus="SearchBox_LostKeyboardFocus"/>
+                                    <TextBlock x:Name="SearchHint" Text="พิมพ์เพื่อค้นหา เช่น claude, gemini flash, deepseek, qwen …"
+                                               Foreground="{StaticResource TextMuted}" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                </Grid>
+                                <TextBlock x:Name="PickerCountText" Style="{StaticResource Hint}" Margin="0,6,0,5"/>
+                                <ListBox x:Name="PickerList" Height="232" Background="#0B111B" BorderBrush="{StaticResource CardBorder}" BorderThickness="1"
+                                         ItemContainerStyle="{StaticResource PickerItem}"
+                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         SelectionChanged="PickerList_SelectionChanged">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Id}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding ContextText}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
 
                         <CheckBox x:Name="DefaultTextBox" Margin="0,18,0,0" Content="ใช้เป็นผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ" Checked="DefaultText_Changed" Unchecked="DefaultText_Changed"/>
                         <CheckBox x:Name="DefaultVisionBox" Margin="0,9,0,0" Content="ใช้เป็นผู้ให้บริการเริ่มต้นสำหรับ Vision" Checked="DefaultVision_Changed" Unchecked="DefaultVision_Changed"/>

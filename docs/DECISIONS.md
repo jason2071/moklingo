@@ -85,3 +85,18 @@
 ## D-014 Glossary เก็บใน settings.json (เปลี่ยนจากสเปกเดิม)
 - สเปกเดิมระบุตาราง `glossary` ใน `cache.db` (SQLite) — ตอนนี้เก็บเป็นลิสต์ใน `settings.json` ก่อน เพราะแก้/สำรอง/ย้ายเครื่องง่าย และยังไม่มี cache
 - เมื่อทำ cache (M4): cache key ยังใช้ `glossary_hash` (hash ของ terms ที่ enabled ต่อเกม) เหมือนเดิม — ถ้าจะย้ายเข้า SQLite ค่อยทำ migration ตอนนั้น
+## D-015 ตัวเลือกรายการโมเดลแบบเรียงชื่อ + ค้นหา (2026-12-18, ตาม feedback ผู้ใช้)
+- **ปัญหา:** /models ของ OpenRouter คืน 472 รายการเรียงตามลำดับดิบใน DB (ชื่อมี prefix provider เช่น `Anthropic: Claude …`) — ComboBox ธรรมดาเลื่อนหายากมาก
+- **Core — `ModelCatalog` (unit-test ได้):**
+  - `ModelInfo(Id, Name, ContextLength, Created)` + `DisplayName` (ใช้ Name ถ้ามี เช่นชื่อ OpenRouter; ไม่งั้นใช้ Id) + `ContextText` (เช่น `1M ctx`, `262.1K ctx`)
+  - `ParseOpenAiModels(json)`: อ่าน id/name/context_length/architecture.output_modalities — ตัดโมเดลที่ output ไม่มี "text"; ถ้าไม่มี modality metadata (LM Studio/Ollama) ตัด id ที่มีคำว่า embed/whisper/tts; dedupe ตาม id
+  - `SortForDisplay`: เรียงตาม DisplayName (case-insensitive) แล้วตาม Id → ชื่อ OpenRouter ที่ขึ้นต้นด้วย provider ทำให้จัดกลุ่มตาม provider เอง
+  - `Filter(models, query)`: ค้นหาแบบหลายคำ (ทุกคำต้องเจอในชื่อหรือ id, ไม่สนตัวพิมพ์) เช่น `gemini flash`, `DEEPSEEK/deepseek-v4`
+- **UI (ProvidersPage):** เปลี่ยน ComboBox เดิมเป็น TextBox (พิมพ์ id เองได้) + ปุ่ม `เลือกจากรายการ (N)` → เปิด **panel ฝังในหน้า** (ไม่ใช้ Popup): ช่องค้นหา (มี placeholder), ข้อความ `ทั้งหมด/พบ X จาก Y โมเดล · เรียงตามชื่อ`, ListBox แบบ virtualization (232px) แสดงชื่อ + id + context length
+  - หลัง fetch สำเร็จ: ถ้ามีโมเดลเดียว → เลือกให้อัตโนมัติ (LM Studio → google/gemma-4-e4b); ถ้ามีหลายโมเดลและยังไม่มีโมเดล → **เปิด panel ให้เลย** + เลื่อนให้เห็นทั้ง panel (BringIntoView หลัง focus/layout) + โฟกัสช่องค้นหา
+  - ใช้ได้ทั้งโมเดลข้อความและ Vision (ปุ่มแยกกัน); เลือกแล้ว panel ปิด + แสดง `DisplayName · context` ใต้ช่อง; จำรายการโมเดลที่ดึงไว้ใน memory ต่อ provider (สลับ provider ไม่ต้อง fetch ซ้ำ)
+  - Accessibility: `AutomationProperties.Name` ของ ListBoxItem = DisplayName; `ProviderConfig.ToString()` = Name (ชื่อ provider ใน UIA/screen reader อ่านออก)
+- **ProviderTester:** timeout 10 → 15 วิ; ข้อความ success เป็น "เชื่อมต่อสำเร็จ • N โมเดลข้อความ (เรียงตามชื่อ)"
+- **Save:** `SaveWithFeedback` reload เฉพาะหน้า Overlay + Hotkeys (ที่ข้อความถูก normalize ตอนบันทึก) — หน้าอื่นคงสถานะ UI (ผลทดสอบเชื่อมต่อ, รายการที่เปิดอยู่)
+- **ทดสอบจริง:** OpenRouter → "472 โมเดลข้อความ (เรียงตามชื่อ) • 132–153 ms" (ไม่ต้องใช้คีย์), ค้นหา `claude` → "พบ 38 จาก 472", เลือก `anthropic/claude-fable-5` → บันทึก → settings.json ถูกต้อง; LM Studio → 1 โมเดล (ตัด embedding ออก) เลือกอัตโนมัติ; unit tests ModelCatalog 10 เคส (รวมทั้งหมด 31 tests)
+- **ภาพ:** `docs/screenshots/08-model-picker.png` + อัปเดต `02-providers.png`
