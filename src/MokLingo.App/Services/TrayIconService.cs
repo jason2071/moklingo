@@ -13,16 +13,19 @@ public sealed class TrayIconService : IDisposable
     private readonly NotifyIcon _icon;
     private readonly Icon _generatedIcon;
 
-    public TrayIconService(Action openSettings, Action exit)
+    public TrayIconService(Action openInspector, Action openSettings, Action exit)
     {
         _generatedIcon = CreateIcon();
 
         var menu = new ContextMenuStrip();
-        var open = new ToolStripMenuItem("เปิดการตั้งค่า MokLingo") { Font = new Font(menu.Font, FontStyle.Bold) };
-        open.Click += (_, _) => openSettings();
+        var inspector = new ToolStripMenuItem("เปิด Inspector (ควบคุมการแปล)") { Font = new Font(menu.Font, FontStyle.Bold) };
+        inspector.Click += (_, _) => openInspector();
+        var settings = new ToolStripMenuItem("ตั้งค่า MokLingo…");
+        settings.Click += (_, _) => openSettings();
         var quit = new ToolStripMenuItem("ออกจากโปรแกรม");
         quit.Click += (_, _) => exit();
-        menu.Items.Add(open);
+        menu.Items.Add(inspector);
+        menu.Items.Add(settings);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(quit);
 
@@ -33,7 +36,7 @@ public sealed class TrayIconService : IDisposable
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += (_, _) => openSettings();
+        _icon.DoubleClick += (_, _) => openInspector();
     }
 
     /// <summary>Draws a small "mist + M" icon at runtime (32x32) so the repo needs no binary .ico asset.</summary>

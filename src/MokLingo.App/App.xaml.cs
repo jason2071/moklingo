@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
+using MokLingo.App.Engine;
 using MokLingo.App.Services;
 using MokLingo.Core;
 
@@ -13,6 +14,8 @@ public partial class App : Application
     private TrayIconService? _tray;
     private SettingsWindow? _window;
     private SettingsSession? _session;
+    private EngineHost? _host;
+    private InspectorWindow? _inspector;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -42,8 +45,10 @@ public partial class App : Application
         try
         {
             _session = new SettingsSession(AppPaths.SettingsFile, AppPaths.SecretsFile);
+            _host = new EngineHost(_session);
+            _host.InspectorToggleRequested += ToggleInspector;
             _window = new SettingsWindow(_session);
-            _tray = new TrayIconService(ShowSettings, ExitApp);
+            _tray = new TrayIconService(ShowInspector, ShowSettings, ExitApp);
 
             // Normal launch opens the settings window; "--tray" starts hidden (for autostart later).
             if (e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase))
@@ -67,9 +72,38 @@ public partial class App : Application
         _window.Activate();
     }
 
+    public void ShowInspector()
+    {
+        if (_host is null || _session is null) return;
+        if (_inspector is null)
+        {
+            _inspector = new InspectorWindow(_host, _session);
+            _inspector.Closed += (_, _) => _inspector = null;
+            _inspector.Show();
+        }
+        else if (!_inspector.IsVisible)
+        {
+            _inspector.Show();
+        }
+        if (_inspector.WindowState == WindowState.Minimized) _inspector.WindowState = WindowState.Normal;
+        _inspector.Activate();
+    }
+
+    public void ToggleInspector()
+    {
+        if (_inspector is { IsVisible: true, IsActive: true })
+        {
+            _inspector.Hide();
+            return;
+        }
+        ShowInspector();
+    }
+
     public void ExitApp()
     {
         AppLog.Info("Exit requested from tray");
+        try { _inspector?.Close(); } catch { /* ignore */ }
+        try { _host?.Dispose(); } catch { /* ignore */ }
         try { _window?.ForceExit(); } catch { /* ignore */ }
         try { _tray?.Dispose(); } catch { /* ignore */ }
         _tray = null;

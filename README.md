@@ -9,71 +9,74 @@
 
 - C# WPF บน .NET 10 (LTS), Windows x64 เท่านั้น
 - Windows Graphics Capture (WGC) + Direct3D11 สำหรับจับภาพหน้าต่างเกม
-- OCR local (`Windows.Media.Ocr` หรือ RapidOCR) → LLM แปลข้อความ (LM Studio / OpenRouter / OpenAI-compatible / Anthropic / Gemini)
-- Vision LLM เป็น fallback, SQLite cache (M4), glossary ต่อเกม
+- OCR local (`Windows.Media.Ocr`) → LLM แปลข้อความ (LM Studio / OpenRouter / Ollama / OpenAI-compatible)
+- Vision LLM เป็น fallback/manual, SQLite cache, glossary ต่อเกม
 
 ## สถานะ
 
 - [x] ตกลง spec + แผนงาน (P0 / P1 / P2)
 - [x] **P0 — Spike** (WGC capture, overlay click-through, change detection, OCR+LLM end-to-end) — **GO** ดู `spike/RESULTS.md`
 - [ ] P1 — MVP
-  - [x] **P1 M1 + หน้าตั้งค่าและจัดการ** — หน้าต่าง Settings 7 หน้า, บันทึก `settings.json` + DPAPI secrets, ทดสอบผู้ให้บริการ, glossary, preview overlay สด, tray, single-instance (v0.2.0)
-  - [ ] M2 Capture & Overlay · M3 OCR & Grouping · M4 Translation & Cache · M5 Render & Control · M6 Ship
+  - [x] **M1 หน้าตั้งค่าและจัดการ** — 7 หน้า, DPAPI secrets, ทดสอบผู้ให้บริการ, glossary/CSV, preview overlay สด, tray, single-instance
+  - [x] **M2 Capture & Overlay** — WGC + change detection (activity gate / fast path / persistent focus) + overlay จริงแบบ click-through
+  - [x] **M3 OCR** — Windows OCR (en-US) + ตัวกรองบรรทัดขยะ (non-ASCII / ตัวเลข / เวอร์ชัน)
+  - [x] **M4 Translation & Cache** — batch LLM (≤ batch), glossary injection, retry id ที่ขาด, SQLite cache, Vision fallback/once
+  - [x] **M5 Render & Control** — OverlayText same-size, Inspector (เริ่ม/หยุด/แปลทันที/Vision/Auto/overlay + รายการแปล+คัดลอก), ปุ่มลัดจริง (RegisterHotKey)
+  - [ ] M6 Ship & polish — ROI/paragraph grouping, Vision tuning, single-file publish
 - [ ] P2 — ต่อยอด
 
-## เริ่มใช้งาน (หน้าตั้งค่าและจัดการ)
+## เริ่มใช้งาน (แปลเกมจริงในแอป)
+
+1. **เปิดแอป + ตั้งค่า AI**
 
 ```powershell
-dotnet run --project src/MokLingo.App          # เปิดหน้าตั้งค่า + tray icon
-dotnet run --project src/MokLingo.App -- --tray # เริ่มแบบซ่อนใน System Tray
+dotnet run --project src/MokLingo.App
 ```
 
-หน้าตั้งค่ามี 7 หน้า (เมนูซ้าย):
+ที่หน้า **ผู้ให้บริการ AI**: เลือก LM Studio (กด "ทดสอบ & ดึงรายการโมเดล" → เลือกโมเดลอัตโนมัติ) หรือ OpenRouter (วาง API Key → ค้นหา/เลือกโมเดล) → กด **บันทึก (Ctrl+S)**
 
-| หน้า | ปรับอะไรได้ |
+2. **เปิดเกมแบบ Windowed / Borderless** (ไม่ใช่ Fullscreen exclusive)
+
+3. **เปิด Inspector (หน้าควบคุมการแปล)** — ปุ่ม **เปิด Inspector** มุมขวาล่างของหน้าตั้งค่า, หรือคลิกขวาไอคอน MokLingo ใน tray → **เปิด Inspector (ควบคุมการแปล)**, หรือกด `Ctrl+Alt+I`
+
+4. เลือก **หน้าต่างเกม** (ค่าเริ่มต้นจำเกมล่าสุดให้) → กด **▶ เริ่มแปล**
+
+5. **สลับไปที่หน้าต่างเกม** → overlay จะแสดงก็ต่อเมื่อเกมอยู่หน้าจอ (ตั้งได้ที่หน้า ทั่วไป) → เมื่อข้อความเปลี่ยน ระบบแปลและวาดคำแปลไทยทับให้เอง
+
+| ใน Inspector | ทำอะไร |
 |---|---|
-| **ทั่วไป** | ภาษาต้นทาง/เป้าหมาย, เริ่มซ่อนลง tray, แสดง overlay เฉพาะเมื่อเกมอยู่ด้านหน้า |
-| **ผู้ให้บริการ AI** | LM Studio / OpenRouter / Ollama / เพิ่มผู้ให้บริการเอง (OpenAI-compatible): Base URL, API Key (เข้ารหัส DPAPI), ปุ่ม "ทดสอบ & ดึงรายการโมเดล" (เรียก `/models` จริง), **ตัวเลือกรายการโมเดลแบบค้นหาได้ — เรียงตามชื่อ (ชื่อ provider มาก่อน), แสดง context length, กรองเฉพาะโมเดลที่ให้ข้อความออก, ค้นหาได้หลายคำ เช่น `gemini flash`** (OpenRouter ~472 โมเดลเปิดรายการให้อัตโนมัติ; LM Studio มีโมเดลเดียวเลือกให้เลย), ตั้งค่าเริ่มต้น, เปิด/ปิด, ลบ |
-| **การแปล & Engine** | โหมด (Hybrid / OCR+LLM / Vision), สวิตช์ Vision อัตโนมัติ + คำเตือนความเป็นส่วนตัว, batch, max tokens, temperature, timeout, custom prompt, ค่าการตรวจจับข้อความ (sample/debounce/stable/HiFocus/HiStable/activity/poll/backoff) |
-| **Overlay** | ฟอนต์, ขนาดเทียบต้นฉบับ (%), ย่อได้ต่ำสุด, ขนาดต่ำสุด/สูงสุด, ความทึบการ์ด, padding, มุมโค้ง, สุ่มสีพื้นหลัง/ปิด, สีการ์ดสำรอง, สีตัวอักษรอัตโนมัติ/กำหนดเอง — **พร้อม preview สด** ที่วาดด้วยกฎเดียวกับ overlay จริง |
-| **คำศัพท์เฉพาะ (Glossary)** | เพิ่ม/แก้/ลบ/เปิด-ปิด รายการต่อเกม (`*` = ทุกเกม หรือชื่อ exe), กรองตามเกม, นำเข้า/ส่งออก CSV (UTF-8 BOM) |
-| **ปุ่มลัด** | 5 ปุ่มลัด (toggle auto, แปลทันที, Vision once, Inspector, ซ่อน overlay) + ตรวจรูปแบบ/ปุ่มซ้ำตอนบันทึก |
-| **ข้อมูล & เกี่ยวกับ** | ตำแหน่งโฟลเดอร์ข้อมูล + เปิดโฟลเดอร์, จำนวนคีย์ที่บันทึก, ลบคีย์ทั้งหมด, คืนค่าเริ่มต้นทั้งหมด, เวอร์ชัน |
+| ▶ เริ่มแปล / ■ หยุด | เริ่ม/หยุดเอนจิน (capture → OCR → แปล → overlay) |
+| แปลทันที (`Ctrl+Alt+R`) | บังคับอ่าน+แปลเฟรมปัจจุบันทันที (ข้าม text-hash gate; ยังใช้ cache) |
+| Vision once (`Ctrl+Alt+V`) | ส่งภาพนี้ให้ Vision LLM อ่าน+แปลทั้งภาพ |
+| แปลอัตโนมัติ (`Ctrl+Alt+T`) | เปิด/ปิดการแปลเมื่อข้อความเปลี่ยน |
+| ซ่อน/แสดง overlay (`Ctrl+Alt+H`) | ซ่อน/แสดงการ์ดคำแปล (panic) |
+| รายการแปล + คัดลอก | ดูข้อความต้นฉบับ → คำแปลล่าสุด และคัดลอกได้ |
 
-- บันทึกด้วยปุ่ม **บันทึก (Ctrl+S)** หรือ Enter ในช่องตัวเลข; ปิดหน้าต่าง = ซ่อนลง tray (ออกจริงจากเมนู tray)
-- **ค่าเริ่มต้นอัตโนมัติ:** เลือก/พิมพ์โมเดลให้ผู้ให้บริการไหน ระบบจะตั้งผู้ให้บริการนั้นเป็นค่าเริ่มต้น (ข้อความ + Vision) ให้เองถ้าค่าเริ่มต้นเดิมยังไม่พร้อม (ยังไม่มีโมเดล/ถูกปิด) — ไม่ต้องไปตั้งค่าผู้ให้บริการอื่นก่อน; บรรทัดสถานะใต้ช่องตัวเลือกจะบอกเสมอว่า "ผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ: …" คือใครและพร้อมหรือยัง; ปิดใช้งานผู้ให้บริการที่เป็นค่าเริ่มต้น → ระบบย้ายค่าเริ่มต้นให้ตัวอื่นที่เปิดใช้อยู่
-- **Validation:** บันทึกจะถูกบล็อกเฉพาะข้อมูลที่พิมพ์ผิดเอง (Base URL ของผู้ให้บริการที่เปิดใช้, ปุ่มลัดผิดรูปแบบ/ซ้ำ, สี hex) — ส่วน "ยังไม่พร้อมแปล" (ผู้ให้บริการเริ่มต้นยังไม่มีโมเดล / ยังไม่ได้ใส่ API Key ของผู้ให้บริการระยะไกล / โหมด Vision ยังไม่มี Vision default) **บันทึกผ่านพร้อมข้อความเตือนสีเหลือง** ที่ footer (ชี้เพื่อดูรายการเต็ม) ไม่บล็อกการบันทึก
-- ข้อมูลเก็บที่ `%LOCALAPPDATA%\MokLingo\`: `settings.json` (การตั้งค่า ไม่มีความลับ) · `secrets.dat` (API key เข้ารหัส DPAPI CurrentUser) · `logs\app-yyyyMMdd.log`
-- หมายเหตุ: หน้า Engine/Hotkeys บันทึกค่าไว้แล้ว แต่การลงทะเบียน hotkey จริงและการใช้ค่าเหล่านี้จะเริ่มทำงานเมื่อต่อเอนจิน (M2–M5)
-
-### ภาพหน้าจอ
-
-| Overlay (preview สด) | ผู้ให้บริการ AI |
-|---|---|
-| ![Overlay](docs/screenshots/04-overlay.png) | ![Providers](docs/screenshots/02-providers.png) |
-
-| ตัวเลือกโมเดล (ค้นหา + เรียงตามชื่อ) |
-|---|
-| ![Model picker](docs/screenshots/08-model-picker.png) |
-
-ดูครบทุกหน้าได้ที่ `docs/screenshots/` (01-general, 02-providers, 03-engine, 04-overlay, 05-glossary, 06-hotkeys, 07-about, 08-model-picker)
+- โหมดการแปล (หน้า **การแปล & Engine**): **Hybrid** (OCR → LLM, Vision ช่วยเมื่อ OCR ไม่พบข้อความ) · **OCR + LLM เท่านั้น** · **Vision LLM เท่านั้น**
+- Cache: `%LOCALAPPDATA%\MokLingo\cache.db` — key ตาม provider/model/ภาษา/glossary hash/ข้อความต้นฉบับ (แก้ glossary หรือเปลี่ยนโมเดล = แปลใหม่เอง)
+- แก้การตั้งค่าแล้วกดบันทึกขณะเอนจินทำงาน → เอนจินรีสตาร์ทด้วยค่าใหม่ให้เอง (รวมถึงลงทะเบียนปุ่มลัดใหม่)
+- ภาพหน้าจอ: Inspector → `docs/screenshots/09-inspector.png` · ภาพ overlay บนเกมเก็บในเครื่องที่ `spike/out/app_overlay_*.png` (ไม่ commit ภาพเกมขึ้น repo)
 
 ## Providers เริ่มต้น
 
 - **LM Studio** — `http://localhost:1235/v1` (OpenAI-compatible; ทดสอบกับ `google/gemma-4-e4b`)
 - **OpenRouter** — `https://openrouter.ai/api/v1` (ใส่คีย์ในหน้าตั้งค่า)
 - **Ollama** — `http://localhost:11434/v1`
-- Ollama / OpenAI-compatible อื่น ๆ (OpenAI, DeepSeek ฯลฯ) เพิ่มเองในหน้าผู้ให้บริการ AI ด้วย `baseUrl` เดียวกัน
+- OpenAI-compatible อื่น ๆ (OpenAI, DeepSeek ฯลฯ) เพิ่มเองในหน้าผู้ให้บริการ AI ด้วย `baseUrl` เดียวกัน
 
 ## โครงสร้าง
 
 ```
-src/MokLingo.App     WPF app: App/SettingsWindow, Pages/ (7 หน้า), Controls/OverlayPreview,
-                     Rendering/OverlayText (same-size fit), Services/ (SettingsSession, SecretStore DPAPI, ProviderTester, Tray, Log)
-src/MokLingo.Core    AppPaths, Settings/ (AppSettings models, SettingsStore JSON, HotkeyUtil) — ไม่ผูก Win32, unit-test ได้
-tests/MokLingo.Core.Tests   unit tests สำหรับ settings/normalize/round-trip/hotkeys
-spike/               P0 experiments (ไม่ ship) + RESULTS.md
-docs/                DECISIONS.md, screenshots/
+src/MokLingo.App     WPF app: App/SettingsWindow/InspectorWindow, Pages/ (7 หน้า), Controls/OverlayPreview,
+                     Rendering/ (OverlayText, ImageEncoder, ColorSampler), Overlay/OverlayWindow,
+                     Capture/ (WgcCapture), Ocr/WindowsOcrEngine, Translation/ (LlmClient, TranslationService),
+                     Engine/ (TranslationEngine, EngineHost, HotkeyManager), Services/ (SettingsSession, SecretStore, ProviderTester, Tray, Log)
+src/MokLingo.Core    AppPaths, Settings/ (AppSettings, SettingsStore, HotkeyUtil, ModelCatalog),
+                     Text/ (OcrTextFilter, TextNormalizer), Translation/ (PromptBuilder, LlmResponseParser, TranslationCache),
+                     Capture/FrameDiff — ไม่ผูก Win32, unit-test ได้
+tests/MokLingo.Core.Tests   61 unit tests (settings, model catalog, OCR filter, prompt/glossary, parser, cache, frame diff, hotkeys)
+spike/               P0 experiments + RESULTS.md (ไม่ ship)
+docs/                DECISIONS.md, USAGE.md, screenshots/
 ```
 
 ## Build
@@ -85,6 +88,6 @@ dotnet test MokLingo.slnx
 
 ## เอกสาร
 
-- วิธีใช้งาน (ตั้งค่า + ทดลองแปลเกมผ่านสไปก์): `docs/USAGE.md`
+- วิธีใช้งาน: `docs/USAGE.md`
 - ผลการทดลอง P0: `spike/RESULTS.md`
 - บันทึกการตัดสินใจ: `docs/DECISIONS.md`

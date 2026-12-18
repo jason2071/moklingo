@@ -110,6 +110,8 @@ public partial class SettingsWindow : Window
 
     private void Save_Click(object sender, RoutedEventArgs e) => SaveWithFeedback();
 
+    private void OpenInspector_Click(object sender, RoutedEventArgs e) => ((App)Application.Current).ShowInspector();
+
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     protected override void OnClosing(CancelEventArgs e)

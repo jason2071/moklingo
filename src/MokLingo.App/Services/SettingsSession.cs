@@ -18,6 +18,9 @@ public sealed class SettingsSession
     public event Action? DirtyChanged;
     public event Action? Reloaded;
 
+    /// <summary>Raised after settings were written to disk (the engine host restarts a running engine / re-registers hotkeys).</summary>
+    public event Action? Saved;
+
     public SettingsSession(string settingsPath, string secretsPath)
     {
         _settingsPath = settingsPath;
@@ -107,6 +110,7 @@ public sealed class SettingsSession
         IsDirty = false;
         LastSavedAt = DateTime.Now;
         DirtyChanged?.Invoke();
+        Saved?.Invoke();
         return true;
     }
 

@@ -23,6 +23,9 @@ public sealed class SecretStore
 
     public int Count => _values.Count;
     public bool Has(string key) => _values.TryGetValue(key, out var v) && !string.IsNullOrEmpty(v);
+
+    /// <summary>Copy of all secrets (used to give the engine a stable snapshot).</summary>
+    public IReadOnlyDictionary<string, string> Snapshot() => new Dictionary<string, string>(_values, StringComparer.Ordinal);
     public string Get(string key) => _values.TryGetValue(key, out var v) ? v : "";
 
     public bool Set(string key, string? value)

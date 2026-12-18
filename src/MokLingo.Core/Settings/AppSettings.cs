@@ -10,6 +10,10 @@ public sealed class GeneralSettings : ObservableObject
     private bool _startWithWindows;
     private bool _startMinimizedToTray = true;
     private bool _hideOverlayWhenNotForeground = true;
+    private string _lastTargetExe = "";
+
+    /// <summary>Exe name of the last game window that was translated (pre-selected in the Inspector).</summary>
+    public string LastTargetExe { get => _lastTargetExe; set => SetField(ref _lastTargetExe, value ?? ""); }
 
     /// <summary>Source language code: "en" (default), "auto", "ja", "zh-Hans", "zh-Hant", "ko".</summary>
     public string SourceLanguage { get => _sourceLanguage; set => SetField(ref _sourceLanguage, value); }
@@ -316,6 +320,7 @@ public sealed class AppSettings
 
         if (string.IsNullOrWhiteSpace(General.SourceLanguage)) General.SourceLanguage = "en";
         if (string.IsNullOrWhiteSpace(General.TargetLanguage)) General.TargetLanguage = "th";
+        General.LastTargetExe ??= "";
     }
 
     public static bool IsValidHexColor(string? s) =>
