@@ -85,6 +85,8 @@ public sealed class TranslationEngine : IDisposable
     private HashSet<string> _pendingConfirm = new(StringComparer.Ordinal);  // misses waiting to be seen a second time
     private int _confirmRequest;                                            // worker -> WGC thread: run one more OCR pass soon
     private IReadOnlyList<TranslatedBlock> _blocks = Array.Empty<TranslatedBlock>();
+    private IReadOnlyList<TranslatedBlock>? _candidateBlocks;               // small screen diff waiting to prove it is stable
+    private long _candidateSinceMs;
     private long _lastLlmCallMs;                                            // cooldown between paid LLM/Vision rounds (worker thread)
     private byte[]? _lastVisionThumb;
     private long _lastVisionCallMs;
@@ -148,6 +150,8 @@ public sealed class TranslationEngine : IDisposable
         _pendingConfirm.Clear();
         Interlocked.Exchange(ref _confirmRequest, 0);
         _blocks = Array.Empty<TranslatedBlock>();
+        _candidateBlocks = null;
+        _candidateSinceMs = 0;
         _lastLlmCallMs = 0;
         _lastVisionThumb = null;
         _lastVisionCallMs = 0;
@@ -288,6 +292,7 @@ public sealed class TranslationEngine : IDisposable
             _prevPassKeys.Clear();
             _lastAcceptedKeys.Clear();
             _pendingConfirm.Clear();
+            _candidateBlocks = null;
             _lastVisionThumb = null;
             _ui.BeginInvoke(new Action(() =>
             {
@@ -591,12 +596,46 @@ public sealed class TranslationEngine : IDisposable
             && blocks.All(nb => _blocks.Any(ob => string.Equals(ob.Translation, nb.Translation, StringComparison.Ordinal)));
         if (sameVisibleBlocks)
         {
+            _candidateBlocks = null;
             Interlocked.Increment(ref _unchangedStreak);
             _log($"[translate] unchanged screen (OCR jitter) lines={lines.Count} blocks={blocks.Count} shown={_blocks.Count} llmCalls={stats.LlmCalls}");
             SetStatus(_pendingConfirm.Count > 0 ? "รอข้อความนิ่ง…" : $"ข้อความเดิม — ไม่ต้องแปลใหม่ (OCR {_ocrMs} ms)");
             return;
         }
 
+        // A small change with no new LLM translation is usually another OCR variant of the same menu label (old
+        // cached variants can carry different Thai wording). Don't swap cards on every pass: require the same small
+        // candidate card set to persist for a moment. Big screen changes and freshly translated lines show at once.
+        if (force == 0 && stats.LlmCalls == 0 && _blocks.Count > 0 && blocks.Count > 0)
+        {
+            int newOnes = blocks.Count(nb => !_blocks.Any(ob => string.Equals(ob.Translation, nb.Translation, StringComparison.Ordinal)));
+            int lost = _blocks.Count(ob => !blocks.Any(nb => string.Equals(ob.Translation, nb.Translation, StringComparison.Ordinal)));
+            int maxCount = Math.Max(blocks.Count, _blocks.Count);
+            double changeRatio = (double)(newOnes + lost) / Math.Max(1, maxCount);
+            bool bigChange = changeRatio >= 0.35
+                || Math.Abs(blocks.Count - _blocks.Count) > Math.Max(2, (int)Math.Ceiling(_blocks.Count * 0.35));
+            if (!bigChange)
+            {
+                if (_candidateBlocks is null || !SameTranslationSet(_candidateBlocks, blocks))
+                {
+                    _candidateBlocks = blocks;
+                    _candidateSinceMs = Environment.TickCount64;
+                    Interlocked.Increment(ref _unchangedStreak);
+                    _log($"[translate] candidate screen waiting for stability lines={lines.Count} blocks={blocks.Count} shown={_blocks.Count}");
+                    SetStatus("รอข้อความนิ่ง…");
+                    return;
+                }
+                long holdMs = (long)(Math.Clamp(_s.Engine.OcrBackoffSec * 2, 1.5, 6) * 1000);
+                if (Environment.TickCount64 - _candidateSinceMs < holdMs)
+                {
+                    Interlocked.Increment(ref _unchangedStreak);
+                    SetStatus("รอข้อความนิ่ง…");
+                    return;
+                }
+            }
+        }
+
+        _candidateBlocks = null;
         Interlocked.Exchange(ref _unchangedStreak, 0);
         _blocks = blocks;
         RaiseBlocks();
@@ -633,6 +672,16 @@ public sealed class TranslationEngine : IDisposable
             else unmatchedCurrent++;
         }
         return (matched, unmatchedCurrent);
+    }
+
+    private static bool SameTranslationSet(IReadOnlyList<TranslatedBlock> a, IReadOnlyList<TranslatedBlock> b)
+    {
+        if (a.Count != b.Count) return false;
+        var ta = a.Select(x => x.Translation).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var tb = b.Select(x => x.Translation).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        for (int i = 0; i < ta.Count; i++)
+            if (!string.Equals(ta[i], tb[i], StringComparison.Ordinal)) return false;
+        return true;
     }
 
     // Paid LLM rounds (text and Vision) are spaced at least 2x the OCR backoff (3.0 s default).
@@ -739,6 +788,7 @@ public sealed class TranslationEngine : IDisposable
     private void ClearBlocks()
     {
         _blocks = Array.Empty<TranslatedBlock>();
+        _candidateBlocks = null;
         RaiseBlocks();
         try
         {

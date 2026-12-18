@@ -198,3 +198,8 @@
   - Vision guard ใช้ thumbnail + FocusMax ≥ min(HiFocus, 40) + `OcrBackoffSec` + LLM cooldown ร่วมกับข้อความ
 - **แก้ (Inspector):** `Topmost="False"` — ไม่ปักหมุดบนสุด ต้อง Alt-Tab/คลิกกลับถึงจะขึ้นหน้าเกม
 - **ทดสอบ E2E เมนูเกม (1280×720, LM Studio, 16 วิ):** หลังรอบแรกผ่าน OCR jitter ทุก pass ถูก skip (`unchanged screen (OCR jitter)`), `llmCalls=0`; build 0 warning, tests 86/86; smoke ยืนยัน UIA `IsTopmost=False`
+## D-027 หยุด overlay เด้งรัวๆ จาก OCR variant ที่ได้คำแปลคนละแบบ (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** หลังแก้แปลรัวแล้ว ผู้ใช้เห็นการ์ด text overlay เด้ง/เปลี่ยนข้อความรัวๆ บนเมนูเกมที่มีอนิเมชัน
+- **สาเหตุ:** cache เก่ามีหลาย variant ของข้อความเดียวกันแต่คำแปลไทยคนละแบบ; OCR แต่ละรอบอ่าน variant ต่างกัน → exact cache hit ได้คำแปลต่างกัน → `sameVisibleBlocks` (เทียบค่า translation ตรงๆ) ไม่จับเป็น jitter → `ShowBlocks` วาดการ์ดใหม่ทุก pass
+- **แก้ (TranslationEngine):** เพิ่ม candidate stability gate — ถ้าการ์ดชุดใหม่ต่างจากที่แสดงอยู่น้อย (`changeRatio < 35%` และจำนวนต่างไม่เกิน max(2, 35%)) และรอบนั้นไม่มี LLM call ใหม่ จะยังไม่สลับการ์ด; เก็บ `_candidateBlocks` + `_candidateSinceMs` ต้องได้ชุดการ์ดเดิมต่อเนื่องอย่างน้อย `2 × OcrBackoffSec` (default 3 วิ, clamp 1.5–6 วิ) จึงสลับ; ถ้าเป็น big change หรือมี `LlmCalls > 0` (ข้อความใหม่แปลเสร็จ) สลับทันที; manual `force != 0` ข้าม gate; `sameVisibleBlocks`/candidate wait ไม่เรียก `PushOverlay`/`RaiseBlocks`
+- **ทดสอบ E2E เมนูเกม (16 วิ):** หลังรอบแรก `jitter=6`, `candidate=3`, `llm=0`; การ์ดที่แสดงไม่ถูกวาดใหม่ระหว่าง jitter/candidate; build 0 warning, tests 86/86
