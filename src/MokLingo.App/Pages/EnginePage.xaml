@@ -1,0 +1,134 @@
+<pages:SettingsPageBase xmlns:pages="clr-namespace:MokLingo.App.Pages" x:Class="MokLingo.App.Pages.EnginePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <pages:SettingsPageBase.Resources>
+        <Style x:Key="NumRowLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Width" Value="330"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="NumBox" TargetType="TextBox" BasedOn="{StaticResource InputBox}">
+            <Setter Property="Width" Value="86"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="NumUnit" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="10,0,0,0"/>
+            <Setter Property="Foreground" Value="{StaticResource TextMuted}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="NumRow" TargetType="StackPanel">
+            <Setter Property="Orientation" Value="Horizontal"/>
+            <Setter Property="Margin" Value="0,10,0,0"/>
+        </Style>
+    </pages:SettingsPageBase.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="28,24,28,28" MaxWidth="860" HorizontalAlignment="Left">
+            <TextBlock Text="การแปล &amp; Engine" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="โหมดการแปล, การจัดการ Vision, การส่งให้ LLM และค่าการตรวจจับข้อความ" Style="{StaticResource Hint}" Margin="0,4,0,16"/>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="โหมดการแปล" Style="{StaticResource SectionTitle}"/>
+                    <ComboBox x:Name="ModeBox" Width="400" HorizontalAlignment="Left" Margin="0,10,0,0" SelectionChanged="ModeBox_SelectionChanged">
+                        <ComboBoxItem Content="Hybrid — OCR ในเครื่อง → LLM แปล (แนะนำ)" Tag="hybrid"/>
+                        <ComboBoxItem Content="OCR + LLM เท่านั้น (ไม่ใช้ Vision)" Tag="ocr+llm"/>
+                        <ComboBoxItem Content="Vision LLM เท่านั้น (อ่านภาพ → แปล)" Tag="vision"/>
+                    </ComboBox>
+                    <TextBlock x:Name="ModeDesc" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="Vision (ส่งภาพหน้าจอให้ AI)" Style="{StaticResource SectionTitle}"/>
+                    <CheckBox x:Name="AutoVisionBox" Margin="0,10,0,0" Content="ให้ Vision ช่วยอ่านอัตโนมัติเมื่อ OCR ไม่พบข้อความ และภาพเปลี่ยนมาก" Checked="AutoVision_Changed" Unchecked="AutoVision_Changed"/>
+                    <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource Warn}" FontSize="12"
+                               Text="เมื่อใช้ Vision ภาพหน้าจอเกมจะถูกส่งออกไปยังผู้ให้บริการ AI — เปิดใช้เมื่อยอมรับได้เท่านั้น (ปุ่ม Vision once ใช้เมื่อสั่งเองได้เสมอ)"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="การแปล (LLM)" Style="{StaticResource SectionTitle}"/>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="ขนาด batch" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="BatchBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="บรรทัดต่อคำขอ (≤ 10 แนะนำ — โมเดล local มักตกหล่นถ้ายาวกว่านี้)"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="Max tokens ต่อคำตอบ" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="MaxTokensBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="tokens"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="Temperature" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="TempBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="0–2 (ต่ำ = คงที่/คาดเดาง่าย, ค่าเริ่มต้น 0.2)"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="หมดเวลารอคำตอบ (timeout)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="TimeoutBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="วินาที"/>
+                    </StackPanel>
+
+                    <TextBlock Text="คำสั่งเพิ่มเติม (Custom Prompt)" Style="{StaticResource FieldLabel}" Margin="0,16,0,4"/>
+                    <TextBox x:Name="PromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="84" VerticalScrollBarVisibility="Auto" TextChanged="PromptBox_TextChanged"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                               Text="เว้นว่าง = ใช้ prompt มาตรฐานของแอป — ใส่เฉพาะคำสั่งเพิ่มเติม (เช่น โทนการแปล, วิธีเรียกชื่อตัวละคร)"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="การตรวจจับข้อความ (ขั้นสูง)" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                               Text="ค่าที่ผ่านการทดสอบใน P0: sample 300 ms · debounce 350 ms · stable 2 · HiFocus 100 · HiStable 100 · Activity 0.3 · poll 2.5 ครั้ง/วิ · backoff 1.5 วิ (ดู spike/RESULTS.md)"/>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="ช่วงเวลาสุ่มตรวจภาพ (sample interval)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="SampleBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="ms"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="หน่วงรอภาพนิ่งก่อนอ่าน (debounce)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="DebounceBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="ms"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="ต้องเปลี่ยนต่อเนื่องกี่ sample จึงนับว่าเปลี่ยนจริง (stable)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="StableBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="sample"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="ความไวจับการเปลี่ยนหน้าจอ/พาเนล (fast path)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="HiFocusBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="เซลล์ในช่วง 24×14 (1–336)"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="ความไวจับการเปลี่ยนแบบต่อเนื่อง (persist)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="HiStableBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="เซลล์ในช่วง 24×14 (1–336)"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="ระดับการขยับของภาพที่ถือว่ามีอะไรเปลี่ยน (activity)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="ActivityBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="meanAbs (f1lo)"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="อ่าน OCR บ่อยสุดเมื่อภาพขยับ" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="PollBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="ครั้ง/วินาที"/>
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource NumRow}">
+                        <TextBlock Text="ถ้าข้อความไม่เปลี่ยนติดกัน ให้เว้นช่วงอ่าน (backoff)" Style="{StaticResource NumRowLabel}"/>
+                        <TextBox x:Name="BackoffBox" Style="{StaticResource NumBox}"/>
+                        <TextBlock Style="{StaticResource NumUnit}" Text="วินาที"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</pages:SettingsPageBase>

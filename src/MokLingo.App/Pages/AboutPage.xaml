@@ -1,0 +1,46 @@
+<pages:SettingsPageBase xmlns:pages="clr-namespace:MokLingo.App.Pages" x:Class="MokLingo.App.Pages.AboutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="28,24,28,28" MaxWidth="800" HorizontalAlignment="Left">
+            <TextBlock Text="ข้อมูล &amp; เกี่ยวกับ" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="โฟลเดอร์ข้อมูล, คีย์ API, การรีเซ็ต และข้อมูลเวอร์ชัน" Style="{StaticResource Hint}" Margin="0,4,0,16"/>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="โฟลเดอร์ข้อมูล (เก็บในเครื่องนี้เท่านั้น)" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock x:Name="PathsText" Margin="0,10,0,0" FontFamily="Consolas, Segoe UI" FontSize="12"
+                               Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="20"/>
+                    <Button Content="เปิดโฟลเดอร์ข้อมูล" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="OpenDataFolder_Click"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0"
+                               Text="settings.json — การตั้งค่าทั้งหมด (ไม่มีความลับ) · secrets.dat — คีย์ API เข้ารหัสด้วย Windows DPAPI (ถอดได้เฉพาะผู้ใช้ Windows คนนี้บนเครื่องนี้) · logs — log ของแอป · cache.db — จะใช้เมื่อทำ cache (M4)"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="คีย์ API ที่บันทึกไว้" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock x:Name="KeysText" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                    <Button Content="ลบคีย์ API ทั้งหมด" Style="{StaticResource DangerButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="ClearKeys_Click"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="รีเซ็ตการตั้งค่า" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
+                               Text="คืนค่าทุกอย่างเป็นค่าเริ่มต้น (รวมผู้ให้บริการที่เพิ่มเอง, glossary และคีย์ API) — ยังไม่ถูกบันทึกจนกว่าจะกด &quot;บันทึก&quot;"/>
+                    <Button Content="คืนค่าเริ่มต้นทั้งหมด" Style="{StaticResource DangerButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="ResetAll_Click"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="เกี่ยวกับ MokLingo" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Text="MokLingo — หมอกคำแปลลอยทับหน้าจอเกม (Overlay Game Translator สำหรับ Windows)"/>
+                    <TextBlock x:Name="AboutText" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</pages:SettingsPageBase>

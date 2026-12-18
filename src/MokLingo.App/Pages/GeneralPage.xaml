@@ -1,0 +1,51 @@
+<pages:SettingsPageBase xmlns:pages="clr-namespace:MokLingo.App.Pages" x:Class="MokLingo.App.Pages.GeneralPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="28,24,28,28" MaxWidth="780" HorizontalAlignment="Left">
+            <TextBlock Text="ทั่วไป" Style="{StaticResource PageTitle}"/>
+            <TextBlock Text="ภาษาและพฤติกรรมการทำงานพื้นฐานของ MokLingo" Style="{StaticResource Hint}" Margin="0,4,0,16"/>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="ภาษา" Style="{StaticResource SectionTitle}"/>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="280"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="ภาษาต้นทาง (ข้อความในเกม)" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="SourceBox" Grid.Column="1" SelectionChanged="SourceBox_SelectionChanged">
+                            <ComboBoxItem Content="อังกฤษ (en)" Tag="en"/>
+                            <ComboBoxItem Content="ตรวจอัตโนมัติ (auto)" Tag="auto"/>
+                            <ComboBoxItem Content="ญี่ปุ่น (ja)" Tag="ja"/>
+                            <ComboBoxItem Content="จีนตัวย่อ (zh-Hans)" Tag="zh-Hans"/>
+                            <ComboBoxItem Content="จีนตัวเต็ม (zh-Hant)" Tag="zh-Hant"/>
+                            <ComboBoxItem Content="เกาหลี (ko)" Tag="ko"/>
+                        </ComboBox>
+                        <TextBlock Grid.Row="1" Text="ภาษาเป้าหมาย (คำแปล)" VerticalAlignment="Center" Margin="0,10,0,0"/>
+                        <ComboBox x:Name="TargetBox" Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" SelectionChanged="TargetBox_SelectionChanged">
+                            <ComboBoxItem Content="ไทย (th)" Tag="th"/>
+                            <ComboBoxItem Content="อังกฤษ (en)" Tag="en"/>
+                        </ComboBox>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0"
+                               Text="ค่าเริ่มต้น: อังกฤษ → ไทย (ผ่านการทดสอบใน P0) — ภาษาต้นทางอื่นต้องมี OCR ที่รองรับภาษานั้น ซึ่งจะเพิ่มในเวอร์ชันถัดไป"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="การเริ่มโปรแกรม &amp; Overlay" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
+                    <CheckBox x:Name="StartWithWindowsBox" Margin="0,10,0,0" Content="เริ่มทำงานพร้อม Windows (จะเปิดใช้จริงในเวอร์ชันถัดไป)" IsEnabled="False"/>
+                    <CheckBox x:Name="StartMinimizedBox" Margin="0,10,0,0" Content="เริ่มโปรแกรมแล้วย่อลง System Tray (แสดงเฉพาะไอคอน) — ใช้เมื่อสั่งเปิดด้วย --tray" Checked="Check_Changed" Unchecked="Check_Changed"/>
+                    <CheckBox x:Name="HideWhenNotForegroundBox" Margin="0,10,0,0" Content="แสดง overlay เฉพาะเมื่อหน้าต่างเกมอยู่ด้านหน้า (แนะนำ — กันข้อความลอยทับแอปอื่น)" Checked="Check_Changed" Unchecked="Check_Changed"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</pages:SettingsPageBase>

@@ -1,0 +1,80 @@
+<pages:SettingsPageBase xmlns:pages="clr-namespace:MokLingo.App.Pages" x:Class="MokLingo.App.Pages.HotkeysPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="28,24,28,28" MaxWidth="800" HorizontalAlignment="Left">
+            <TextBlock Text="ปุ่มลัด (Hotkeys)" Style="{StaticResource PageTitle}"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,16"
+                       Text="ปุ่มลัดทำงานทั้งระบบ (global) — รูปแบบ: ปุ่มปรับ + ปุ่มหลัก เช่น Ctrl+Alt+T · ใช้ Ctrl, Alt, Shift, Win กับปุ่ม A–Z, 0–9, F1–F12 หรือ PrintScreen, Insert, Home, End, Delete, PageUp, PageDown · ปุ่มที่ผิดรูปแบบหรือซ้ำกันจะแจ้งเมื่อกดบันทึก"/>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="190"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="การทำงาน" Style="{StaticResource Hint}"/>
+                        <TextBlock Grid.Column="1" Text="ปุ่มลัด" Style="{StaticResource Hint}"/>
+                        <TextBlock Grid.Column="2" Text="ค่าเริ่มต้น" Style="{StaticResource Hint}"/>
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="190"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="เปิด/ปิดแปลอัตโนมัติ" VerticalAlignment="Center"/>
+                        <TextBox x:Name="ToggleAutoBox" Grid.Column="1" Width="160" HorizontalAlignment="Left" TextChanged="Hotkey_TextChanged"/>
+                        <TextBlock Grid.Column="2" Text="Ctrl+Alt+T" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="190"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="แปลทันที (one-shot)" VerticalAlignment="Center"/>
+                        <TextBox x:Name="TranslateNowBox" Grid.Column="1" Width="160" HorizontalAlignment="Left" TextChanged="Hotkey_TextChanged"/>
+                        <TextBlock Grid.Column="2" Text="Ctrl+Alt+R" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="190"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Vision once (ส่งภาพนี้ให้ Vision)" VerticalAlignment="Center"/>
+                        <TextBox x:Name="VisionOnceBox" Grid.Column="1" Width="160" HorizontalAlignment="Left" TextChanged="Hotkey_TextChanged"/>
+                        <TextBlock Grid.Column="2" Text="Ctrl+Alt+V" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="190"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="เปิด/ปิด Inspector" VerticalAlignment="Center"/>
+                        <TextBox x:Name="ToggleInspectorBox" Grid.Column="1" Width="160" HorizontalAlignment="Left" TextChanged="Hotkey_TextChanged"/>
+                        <TextBlock Grid.Column="2" Text="Ctrl+Alt+I" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="190"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="ซ่อน/แสดง overlay (panic)" VerticalAlignment="Center"/>
+                        <TextBox x:Name="ToggleOverlayBox" Grid.Column="1" Width="160" HorizontalAlignment="Left" TextChanged="Hotkey_TextChanged"/>
+                        <TextBlock Grid.Column="2" Text="Ctrl+Alt+H" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Button Content="คืนค่าเริ่มต้นปุ่มลัด" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="ResetHotkeys_Click"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="หมายเหตุ: ปุ่มลัดจะถูกลงทะเบียนกับ Windows จริงเมื่อเอนจินทำงาน (P1 M2 ขึ้นไป) — ตอนนี้บันทึกและตรวจรูปแบบไว้ก่อน"/>
+        </StackPanel>
+    </ScrollViewer>
+</pages:SettingsPageBase>

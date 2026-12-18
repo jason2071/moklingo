@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -9,8 +9,19 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>MokLingo</AssemblyName>
     <RootNamespace>MokLingo.App</RootNamespace>
+    <Version>0.2.0</Version>
     <!-- WPF controls DPI awareness through app.manifest (PerMonitorV2); WinForms is only used for the tray icon. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms is only used for NotifyIcon; keep its implicit usings out of WPF files (they clash with System.Windows.*). -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MokLingo.Core\MokLingo.Core.csproj" />
+  </ItemGroup>
 
 </Project>

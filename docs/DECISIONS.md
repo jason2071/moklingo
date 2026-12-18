@@ -68,3 +68,20 @@
 - **parser แบบทน:** `JsonDocument` (ทน duplicate keys), dedupe id (เก็บอันหลัง), รับ `items` เป็น array หรือ object, `content` เป็น string หรือ array
 - ตรวจ `usage.reasoning_tokens` — โมเดล local อาจเผา reasoning 486–1,419 tokens ทำให้ช้า 8–23 วิ → P1 ต้องลด/ปิด reasoning ถ้าทำได้ + ตั้ง `max_tokens` + ตรวจ `finish_reason`
 - แสดงสถานะ "กำลังแปล…" ใน Inspector ระหว่างรอ
+
+## D-013 หน้าตั้งค่าและจัดการ (P1 M1, 2026-12-18)
+- **แอป WPF เดี่ยว** (`MokLingo.exe`, v0.2.0): ธีมเข้ม `ThemeMode="Dark"` + พาเลตต์/ปุ่ม/ListBox สไตล์ของเราเอง (ไม่พึ่ง resource ของ theme); tray icon วาดในโค้ด (ไม่มีไฟล์ .ico), single-instance mutex, เริ่มแบบ `--tray` ได้
+- **7 หน้า**: ทั่วไป · ผู้ให้บริการ AI · การแปล & Engine · Overlay (preview สด) · คำศัพท์เฉพาะ (Glossary) · ปุ่มลัด · ข้อมูล & เกี่ยวกับ
+- **โมเดลข้อมูล** อยู่ที่ `MokLingo.Core/Settings/AppSettings.cs` (ObservableObject + System.Text.Json); `SettingsStore` เขียนแบบ atomic (temp + move), ไฟล์เสีย/ไม่มี → ค่าเริ่มต้น; `Normalize()` clamp ค่า + คืน preset providers
+- **คีย์ API**: `SecretStore` (App) เข้ารหัสทั้งก้อนด้วย DPAPI CurrentUser (entropy "MokLingo.Secrets.v1") → `secrets.dat`; key ต่อ provider = `provider.{Id}.apiKey`; ทดสอบแล้วว่าไฟล์ไม่มี plaintext และโหลดกลับได้หลัง restart
+- **ทดสอบผู้ให้บริการ**: ปุ่ม "ทดสอบ & ดึงรายการโมเดล" เรียก `GET {baseUrl}/models` จริง (timeout 10 วิ, แสดงข้อความ error ภาษาไทยตามสถานะ เช่น 401 / เชื่อมต่อไม่ได้), เติม model ที่ว่างให้อัตโนมัติเมื่อมีโมเดลเดียว (ทดสอบกับ LM Studio: 2 โมเดล, ~2.1 วิ)
+- **Validation ก่อนบันทึก** (`SettingsSession.Validate`): provider ต้องมี + Base URL ถูกต้อง + id ไม่ซ้ำ, ต้องมี default text provider ที่เปิดใช้และมีโมเดล, โหมด vision ต้องมี default vision, hotkeys ถูกแก้ให้เป็นรูปแบบมาตรฐาน/ตรวจซ้ำ/ตรวจปุ่ม, สี hex — ถ้าไม่ผ่านแสดง MessageBox + footer แดง และไม่เขียนไฟล์
+- **Glossary ในหน้าตั้งค่า**: เพิ่ม/แก้/ลบ/เปิด-ปิด, กรองตามเกม, นำเข้า/ส่งออก CSV (UTF-8 BOM, รองรับ quote) — เก็บใน `settings.json` ชั่วคราว (ดู D-014)
+- **Overlay preview**: `Controls/OverlayPreview` วาดตัวอย่าง 4 แถบ (ปุ่มครีม/แดง/พาเนลเข้ม/พื้นหลังซับซ้อน) ด้วย `Rendering/OverlayText` + พารามิเตอร์จาก `OverlaySettings` (font, scale, shrink floor, min/max, padding, radius, opacity, sample bg, fallback/text color) → preview ตรงกับกฎ D-011
+- **ข้อจำกัดที่ยังเป็น placeholder (ตั้งใจ)**: Start with Windows (disabled), การลงทะเบียน hotkey จริง, การใช้ค่า Engine ใน pipeline — จะต่อใน M2–M5
+- **หน้าจอ**: `docs/screenshots/01-general.png` … `07-about.png`
+- **ทดสอบ UI**: ใช้ UI Automation (ไม่ต้องแย่ง focus) — nav, toggle checkbox (preview เปลี่ยนตาม), fetch models, paste API key ผ่าน Ctrl+V, บันทึก, เพิ่ม glossary, validation error, restart แล้วค่า/คีย์ยังอยู่ ✓
+
+## D-014 Glossary เก็บใน settings.json (เปลี่ยนจากสเปกเดิม)
+- สเปกเดิมระบุตาราง `glossary` ใน `cache.db` (SQLite) — ตอนนี้เก็บเป็นลิสต์ใน `settings.json` ก่อน เพราะแก้/สำรอง/ย้ายเครื่องง่าย และยังไม่มี cache
+- เมื่อทำ cache (M4): cache key ยังใช้ `glossary_hash` (hash ของ terms ที่ enabled ต่อเกม) เหมือนเดิม — ถ้าจะย้ายเข้า SQLite ค่อยทำ migration ตอนนั้น

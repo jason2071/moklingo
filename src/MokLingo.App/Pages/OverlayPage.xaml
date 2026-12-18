@@ -1,0 +1,128 @@
+<pages:SettingsPageBase xmlns:pages="clr-namespace:MokLingo.App.Pages" x:Class="MokLingo.App.Pages.OverlayPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MokLingo.App.Controls">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="28,24,28,28">
+            <TextBlock Text="Overlay" Style="{StaticResource PageTitle}"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,16"
+                       Text="หน้าตาการ์ดคำแปล — ฟอนต์เริ่มที่ขนาดเดียวกับข้อความต้นฉบับ แล้วค่อยย่อ/ตัดบรรทัด/ขยายการ์ดเมื่อข้อความยาว"/>
+
+            <!-- Live preview -->
+            <Border Style="{StaticResource Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <controls:OverlayPreview x:Name="Preview" Width="560" Height="240" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                    <StackPanel Grid.Column="1" Margin="20,2,0,0">
+                        <TextBlock Text="ตัวอย่างสด" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="อัปเดตทันทีเมื่อแก้ค่า — วาดด้วยกฎเดียวกับ overlay จริง:"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="• ฟอนต์เริ่มที่ขนาดเท่าข้อความต้นฉบับ (em = ความสูงตัวอักษรเดิม)"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="• ยาวเกิน → ย่อไม่ต่ำกว่าที่ตั้งไว้ → ตัด 2 บรรทัด หรือขยายการ์ดด้านข้าง"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="• สีการ์ดสุ่มจากปุ่ม/พาเนล (ถ้าเปิด) — พื้นหลังซับซ้อนใช้สีการ์ดสำรอง"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="• ตัวอักษรดำ/ขาวอัตโนมัติตามความสว่าง หรือเลือกสีเอง"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Controls: 3 columns -->
+            <Grid Margin="0,14,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Font & size -->
+                <Border Grid.Column="0" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="ฟอนต์ &amp; ขนาด" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="ฟอนต์ (ชื่อฟอนต์ที่ติดตั้งใน Windows)" Style="{StaticResource FieldLabel}"/>
+                        <ComboBox x:Name="FontBox" IsEditable="True" SelectionChanged="FontBox_SelectionChanged" LostKeyboardFocus="FontBox_LostKeyboardFocus"/>
+
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ขนาดเทียบกับต้นฉบับ (%)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBox x:Name="FontScaleBox" Grid.Column="1"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,0" Text="100 = เท่าข้อความเดิมเป๊ะ · 90 = เล็กลงเล็กน้อย · 110 = ใหญ่ขึ้น"/>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ย่อได้ต่ำสุดเมื่อข้อความยาว (% ของขนาดเดิม)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBox x:Name="ShrinkBox" Grid.Column="1"/>
+                        </Grid>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ขนาดต่ำสุด (DIP)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBox x:Name="MinFontBox" Grid.Column="1"/>
+                        </Grid>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ขนาดสูงสุด (DIP · 0 = ไม่จำกัด)" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBox x:Name="MaxFontBox" Grid.Column="1"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Card & padding -->
+                <Border Grid.Column="2" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="การ์ด &amp; ระยะขอบ" Style="{StaticResource SectionTitle}"/>
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ความทึบการ์ด (%)" VerticalAlignment="Center"/>
+                            <TextBox x:Name="CardOpacityBox" Grid.Column="1"/>
+                        </Grid>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ระยะขอบซ้าย–ขวา (DIP)" VerticalAlignment="Center"/>
+                            <TextBox x:Name="PadXBox" Grid.Column="1"/>
+                        </Grid>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ระยะขอบบน–ล่าง (DIP)" VerticalAlignment="Center"/>
+                            <TextBox x:Name="PadYBox" Grid.Column="1"/>
+                        </Grid>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="ความโค้งมุมการ์ด (DIP)" VerticalAlignment="Center"/>
+                            <TextBox x:Name="RadiusBox" Grid.Column="1"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,0"
+                                   Text="ค่าเริ่มต้นการ์ดทึบ 100% เพื่อปิดข้อความเดิมไม่ให้ทะลุ — ลดความทึบได้ถ้าอยากให้เห็นพื้นหลังจาง ๆ"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Colors -->
+                <Border Grid.Column="4" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="สี" Style="{StaticResource SectionTitle}"/>
+                        <CheckBox x:Name="SampleBgBox" Margin="0,12,0,0" Content="สุ่มสีพื้นหลังจากการ์ดเกม (เนียนกับปุ่ม/พาเนล)" Checked="ColorOption_Changed" Unchecked="ColorOption_Changed"/>
+                        <CheckBox x:Name="AutoTextBox" Margin="0,9,0,0" Content="เลือกสีตัวอักษรอัตโนมัติ (ดำ/ขาวตามความสว่าง)" Checked="ColorOption_Changed" Unchecked="ColorOption_Changed"/>
+
+                        <TextBlock Text="สีการ์ดสำรอง (hex)" Style="{StaticResource FieldLabel}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Rectangle x:Name="FallbackSwatch" Width="24" Height="24" RadiusX="4" RadiusY="4" Stroke="{StaticResource CardBorder}" StrokeThickness="1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox x:Name="FallbackColorBox" Grid.Column="1" TextChanged="ColorBox_TextChanged"/>
+                        </Grid>
+
+                        <TextBlock Text="สีตัวอักษร (ใช้เมื่อปิดอัตโนมัติ)" Style="{StaticResource FieldLabel}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Rectangle x:Name="TextSwatch" Width="24" Height="24" RadiusX="4" RadiusY="4" Stroke="{StaticResource CardBorder}" StrokeThickness="1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox x:Name="TextColorBox" Grid.Column="1" TextChanged="ColorBox_TextChanged"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="รูปแบบ #RRGGBB — สีการ์ดสำรองใช้เมื่อพื้นหลังซับซ้อนหรือปิดการสุ่มสี"/>
+
+                        <Button Content="คืนค่าเริ่มต้น Overlay" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="ResetOverlay_Click"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</pages:SettingsPageBase>
