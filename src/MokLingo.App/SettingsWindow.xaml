@@ -5,6 +5,7 @@
         Width="1140" Height="740" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppBg}"
+        TextElement.Foreground="{StaticResource TextPrimary}"
         FontFamily="Segoe UI, Leelawadee UI, Tahoma"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid>

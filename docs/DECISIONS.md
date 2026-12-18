@@ -133,3 +133,10 @@
 - `OverlayPreview` ยังวาดฉากเกมจำลองสีเข้ม (cream/red/navy/gradient) โดยตั้งใจ — เป็นตัวอย่างพื้นที่เกม ไม่ใช่ธีมแอป; `OverlayWindow`/`OverlayText` (การ์ดบนเกม) ไม่เปลี่ยน
 - ทดสอบ: ไล่ทุกหน้า + model picker (OpenRouter → claude → 38 ผล) + Inspector (idle/กำลังทำงาน) + เริ่มแปลจริงบนเกม: glossary "New Game → เกมใหม่" ถูกส่งเข้า prompt (log `glossary=1`), cache key เปลี่ยนตาม glossary hash → miss แล้วเก็บใหม่ (cache=0 → รอบถัดไป cache=10, llmCalls=0)
 - อัปเดตภาพหน้าจอทั้ง 9 รูปใน `docs/screenshots/` เป็นธีมสว่าง (รวม `09-inspector.png` = สถานะกำลังทำงานจริง)
+## D-019 ปุ่มสีทึบใช้ตัวอักษรสีขาว — แก้บั๊ก implicit TextBlock style (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** ปุ่ม `PrimaryButton` (พื้น accent ทึบ `#157A66`: ▶ เริ่มแปล / ■ หยุด / บันทึก (Ctrl+S)) แสดงตัวอักษรสีเข้ม `#1B2433` แทนสีขาวหลังเปลี่ยนเป็นธีมสว่าง (ธีมมืดเดิม TextPrimary `#E9EDF5` ใกล้ขาวจึงดูเหมือนถูกต้อง)
+- **สาเหตุ:** implicit `Style TargetType="TextBlock"` ตั้ง `Foreground=TextPrimary` → override Foreground ของข้อความที่ ContentPresenter สร้างภายใน ControlTemplate ของปุ่ม (style setter ชนะค่าที่สืบทอดจาก Button)
+- **แก้:** เอา Foreground setter ออกจาก implicit TextBlock style (เหลือแค่ TextFormattingMode); ตั้ง `TextElement.Foreground="{StaticResource TextPrimary}"` ที่ root ของ SettingsWindow / InspectorWindow แทน — ข้อความทั่วไปสืบทอดสีนี้ ส่วนข้อความในปุ่มใช้ Foreground ของปุ่มเอง (Primary = `#FFFFFF`, Secondary/Ghost/Danger = เข้ม)
+- **Disabled PrimaryButton:** เปลี่ยนจาก opacity 0.45 (ขาวบนเขียวจาง อ่านไม่ออก) → พื้นเทากลาง `#DDE3EA` + ตัวอักษร `#6F7B8C`
+- **กฎ:** ปุ่มพื้นสีทึบ (Primary/accent) → ข้อความสีขาว; ปุ่มพื้นอ่อน (Secondary/Ghost/Danger) → ข้อความสีเข้ม
+- **ยืนยัน:** ซูมภาพปุ่ม (ตัวอักษรขาวบนเขียว), รันเอนจินจริงบนเกมอีกครั้ง (glossary + cache: cache=11, LLM 0 คำขอ ✓), อัปเดตภาพหน้าจอ `docs/screenshots/01..09` ทั้งชุด

@@ -18,9 +18,10 @@
         <SolidColorBrush x:Key="Bad" Color="#B3261E"/>
         <SolidColorBrush x:Key="SelectedBg" Color="#E1F1EC"/>
 
-        <!-- Typography -->
+        <!-- Typography: NO Foreground setter on the implicit TextBlock style — it would also override the text colour
+             generated inside button templates (solid buttons rely on their own Foreground, e.g. white on PrimaryButton).
+             Windows set TextElement.Foreground="{StaticResource TextPrimary}" at the root instead. -->
         <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
             <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
         </Style>
         <Style x:Key="PageTitle" TargetType="TextBlock">
@@ -102,8 +103,10 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Opacity" Value="0.85"/>
                             </Trigger>
+                            <!-- Disabled primary: neutral grey fill + readable grey text (white on a faded accent would be unreadable). -->
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.45"/>
+                                <Setter TargetName="bd" Property="Background" Value="#DDE3EA"/>
+                                <Setter Property="Foreground" Value="#6F7B8C"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

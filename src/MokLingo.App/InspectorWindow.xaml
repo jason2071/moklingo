@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MokLingo Inspector" Width="470" Height="660" MinWidth="420" MinHeight="540"
         Topmost="True" WindowStartupLocation="CenterScreen"
-        Background="{StaticResource AppBg}" FontFamily="Segoe UI, Leelawadee UI, Tahoma"
+        Background="{StaticResource AppBg}" TextElement.Foreground="{StaticResource TextPrimary}" FontFamily="Segoe UI, Leelawadee UI, Tahoma"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid Margin="16">
         <Grid.RowDefinitions>
