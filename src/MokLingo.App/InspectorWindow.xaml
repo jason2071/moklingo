@@ -66,7 +66,6 @@
             <Button x:Name="StartStopButton" Content="▶ เริ่มแปล" Style="{StaticResource PrimaryButton}" Click="StartStop_Click"/>
             <Button x:Name="TranslateNowButton" Grid.Column="2" Content="แปลทันที" Style="{StaticResource SecondaryButton}" IsEnabled="False" Click="TranslateNow_Click"/>
             <Button x:Name="VisionButton" Grid.Row="1" Content="Vision" Style="{StaticResource GhostButton}" Margin="0,8,0,0" IsEnabled="False" Click="Vision_Click"/>
-            <Button x:Name="OverlayButton" Grid.Row="1" Grid.Column="2" Content="ซ่อน overlay" Style="{StaticResource GhostButton}" Margin="0,8,0,0" IsEnabled="False" Click="Overlay_Click"/>
         </Grid>
 
         <!-- Toggles -->

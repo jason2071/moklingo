@@ -95,8 +95,6 @@ public partial class InspectorWindow : Window
 
     private void Vision_Click(object sender, RoutedEventArgs e) => _host.VisionOnce();
 
-    private void Overlay_Click(object sender, RoutedEventArgs e) => _host.SetOverlayVisible(!(_host.LastStatus?.OverlayVisible ?? true));
-
     private void Auto_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -120,11 +118,9 @@ public partial class InspectorWindow : Window
         ShowOverlayBox.IsEnabled = st.Running;
         TranslateNowButton.IsEnabled = st.Running;
         VisionButton.IsEnabled = st.Running;
-        OverlayButton.IsEnabled = st.Running;
         TargetBox.IsEnabled = !st.Running;
         RefreshButton.IsEnabled = !st.Running;
 
-        OverlayButton.Content = st.OverlayVisible ? "ซ่อน overlay" : "แสดง overlay";
         StartStopButton.Content = st.Running ? "■ หยุด" : "▶ เริ่มแปล";
 
         EngineInfoText.Text = st.Running ? "กำลังทำงาน" : "หยุดอยู่";

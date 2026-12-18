@@ -212,3 +212,6 @@
   - LLM cooldown ลดจาก 3.0 วิ → 0.75 วิ (`0.5 × OcrBackoffSec`, clamp 0.5–2 วิ)
   - Candidate stability ของการ์ดเปลี่ยนเล็กน้อย: ต้องได้ชุดเดิม 2 รอบติด + อายุ ≥300 ms (จากเดิม 3 วิ) — ยังกัน variant เด้งบนเมนู แต่เปลี่ยนหน้า cache จริงเร็วขึ้น
 - **ทดสอบ E2E เมนูเกม (1280×720, LM Studio):** ครั้งแรก LLM 1 คำขอ (10 items, 3.9 วิ) → ได้ 8 การ์ด; หลังจากนั้นทุก pass เป็น `unchanged screen (OCR jitter)` ไม่มี LLM/repaint เพิ่ม; build 0 warning, tests 86/86
+## D-029 เอา duplicate ปุ่มซ่อน/แสดง overlay ออกจาก Inspector (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** Inspector มีทั้งปุ่ม "ซ่อน overlay"/"แสดง overlay" และ checkbox "แสดง overlay" ทำหน้าที่เดียวกันซ้ำซ้อน
+- **แก้:** ลบปุ่ม `OverlayButton` + handler `Overlay_Click` + การอัปเดตใน `ApplyStatus`; เหลือ checkbox **แสดง overlay** เป็นตัวควบคุมเดียว (hotkey `Ctrl+Alt+H` ยังใช้ได้เหมือนเดิม); อัปเดต USAGE
