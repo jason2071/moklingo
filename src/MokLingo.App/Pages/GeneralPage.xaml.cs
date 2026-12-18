@@ -20,8 +20,6 @@ public partial class GeneralPage : SettingsPageBase
             var g = Session.Settings.General;
             SelectByTag(SourceBox, g.SourceLanguage);
             SelectByTag(TargetBox, g.TargetLanguage);
-            StartWithWindowsBox.IsChecked = g.StartWithWindows;
-            StartMinimizedBox.IsChecked = g.StartMinimizedToTray;
             HideWhenNotForegroundBox.IsChecked = g.HideOverlayWhenNotForeground;
         });
     }
@@ -58,8 +56,6 @@ public partial class GeneralPage : SettingsPageBase
     {
         if (Loading) return;
         var g = Session.Settings.General;
-        g.StartWithWindows = StartWithWindowsBox.IsChecked == true;
-        g.StartMinimizedToTray = StartMinimizedBox.IsChecked == true;
         g.HideOverlayWhenNotForeground = HideWhenNotForegroundBox.IsChecked == true;
         Session.MarkDirty();
     }

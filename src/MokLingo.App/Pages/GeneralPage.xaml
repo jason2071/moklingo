@@ -40,9 +40,7 @@
 
             <Border Style="{StaticResource Card}" Margin="0,14,0,0">
                 <StackPanel>
-                    <TextBlock Text="การเริ่มโปรแกรม &amp; Overlay" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
-                    <CheckBox x:Name="StartWithWindowsBox" Margin="0,10,0,0" Content="เริ่มทำงานพร้อม Windows (จะเปิดใช้จริงในเวอร์ชันถัดไป)" IsEnabled="False"/>
-                    <CheckBox x:Name="StartMinimizedBox" Margin="0,10,0,0" Content="เริ่มโปรแกรมแล้วย่อลง System Tray (แสดงเฉพาะไอคอน) — ใช้เมื่อสั่งเปิดด้วย --tray" Checked="Check_Changed" Unchecked="Check_Changed"/>
+                    <TextBlock Text="Overlay" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
                     <CheckBox x:Name="HideWhenNotForegroundBox" Margin="0,10,0,0" Content="แสดง overlay เฉพาะเมื่อหน้าต่างเกมอยู่ด้านหน้า (แนะนำ — กันข้อความลอยทับแอปอื่น)" Checked="Check_Changed" Unchecked="Check_Changed"/>
                 </StackPanel>
             </Border>

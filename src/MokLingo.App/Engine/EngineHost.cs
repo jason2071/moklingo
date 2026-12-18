@@ -24,7 +24,6 @@ public sealed class EngineHost : IDisposable
 
     public EngineStatus? LastStatus { get; private set; }
     public IReadOnlyList<TranslatedBlock> LastBlocks { get; private set; } = Array.Empty<TranslatedBlock>();
-    public string LastHotkeyWarning { get; private set; } = "";
 
     public event Action<EngineStatus>? StatusChanged;
     public event Action<IReadOnlyList<TranslatedBlock>>? BlocksChanged;
@@ -34,12 +33,9 @@ public sealed class EngineHost : IDisposable
     {
         _session = session;
         _hotkeys = new HotkeyManager(OnHotkey, msg => AppLog.Info(msg));
-        _hotkeys.RegistrationFailed += msg =>
-        {
-            LastHotkeyWarning = msg;
-            AppLog.Warn(msg);
-        };
+        _hotkeys.RegistrationFailed += msg => AppLog.Warn(msg);
         _hotkeys.RegisterAll(session.Settings.Hotkeys);
+        _session.HotkeyWarning = _hotkeys.LastError;
         _session.Saved += OnSettingsSaved;
         _session.Reloaded += OnSettingsReloaded;
     }
@@ -48,7 +44,33 @@ public sealed class EngineHost : IDisposable
 
     public IReadOnlyList<WindowInfo> ListTargets() => WindowFinder.ListVisible();
 
-    public IReadOnlyList<string> RegisteredHotkeys() => _hotkeys.RegisteredCombos(_session.Settings.Hotkeys);
+    /// <summary>Clears the SQLite translation cache and restarts a running engine so its in-memory fuzzy index is fresh.</summary>
+    public (bool Ok, string? Error) ClearCache()
+    {
+        try
+        {
+            if (_cache is not null) _cache.Clear();
+            else
+            {
+                using var cache = new TranslationCache(AppPaths.CacheFile);
+                cache.Clear();
+            }
+            AppLog.Info("[cache] cleared by user");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("ClearCache failed", ex);
+            return (false, ex.Message);
+        }
+
+        if (_engine is not null && _lastTarget is not null)
+        {
+            var (ok, error) = StartEngine(_lastTarget);
+            if (!ok) AppLog.Warn("[host] engine restart after cache clear failed: " + error);
+            return (ok, error);
+        }
+        return (true, null);
+    }
 
     // ------------------------------------------------------------------ hotkeys
 
@@ -68,6 +90,7 @@ public sealed class EngineHost : IDisposable
     {
         try { _hotkeys.RegisterAll(_session.Settings.Hotkeys); }
         catch (Exception ex) { AppLog.Warn("hotkey reload failed: " + ex.Message); }
+        _session.HotkeyWarning = _hotkeys.LastError;
 
         if (_engine is not null && _lastTarget is not null)
         {
@@ -82,6 +105,7 @@ public sealed class EngineHost : IDisposable
     {
         try { _hotkeys.RegisterAll(_session.Settings.Hotkeys); }
         catch (Exception ex) { AppLog.Warn("hotkey reload failed: " + ex.Message); }
+        _session.HotkeyWarning = _hotkeys.LastError;
     }
 
     // ------------------------------------------------------------------ engine lifecycle
@@ -89,28 +113,26 @@ public sealed class EngineHost : IDisposable
     public (bool Ok, string? Error) StartEngine(WindowInfo target)
     {
         if (_disposed) return (false, "แอปกำลังจะปิด");
-        StopEngineInternal(publish: false);
 
         var snapshot = CloneSettings(_session.Settings);
         var secrets = _session.Secrets.Snapshot();
         string SecretLookup(string key) => secrets.TryGetValue(key, out var v) ? v : "";
 
-        var mode = snapshot.Engine.Mode;
-        if (mode == EngineSettings.ModeVision)
+        bool hadEngine = _engine is not null;
+        string? validationError = ValidateStartup(snapshot);
+        if (validationError is not null)
         {
-            var vp = snapshot.Providers.FirstOrDefault(p => p.IsDefaultVision && p.Enabled)
-                     ?? snapshot.Providers.FirstOrDefault(p => p.IsDefaultText && p.Enabled);
-            if (vp is null) return (false, "ยังไม่ได้ตั้งค่าผู้ให้บริการสำหรับ Vision (หน้าผู้ให้บริการ AI)");
-            if (string.IsNullOrWhiteSpace(vp.EffectiveVisionModel)) return (false, $"ยังไม่ได้เลือกโมเดล Vision ของ \"{vp.Name}\" (หน้าผู้ให้บริการ AI)");
-        }
-        else
-        {
-            var tp = snapshot.Providers.FirstOrDefault(p => p.IsDefaultText && p.Enabled);
-            if (tp is null) return (false, "ยังไม่ได้เลือกผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ (หน้าผู้ให้บริการ AI)");
-            if (string.IsNullOrWhiteSpace(tp.Model))
-                return (false, $"ยังไม่ได้เลือกโมเดลของผู้ให้บริการเริ่มต้น \"{tp.Name}\" — เปิดหน้าตั้งค่า → ผู้ให้บริการ AI แล้วกด \"ทดสอบ & ดึงรายการโมเดล\"");
+            if (hadEngine)
+            {
+                // The old engine is running with the previous settings. Stop it and publish the error so the
+                // Inspector does not keep showing a stale "running" state with no engine behind it.
+                StopEngineInternal(publish: false);
+                PublishStopped("เริ่มแปลไม่สำเร็จ: " + validationError, isError: true);
+            }
+            return (false, validationError);
         }
 
+        StopEngineInternal(publish: false);
         RememberTarget(target);
 
         TranslationEngine? engine = null;
@@ -127,6 +149,7 @@ public sealed class EngineHost : IDisposable
         {
             AppLog.Error("StartEngine failed", ex);
             try { engine?.Dispose(); } catch { /* ignore */ }
+            if (hadEngine) PublishStopped("เริ่มแปลไม่สำเร็จ: " + ex.Message, isError: true);
             return (false, ex.Message);
         }
 
@@ -134,6 +157,25 @@ public sealed class EngineHost : IDisposable
         _lastTarget = target;
         AppLog.Info($"[host] engine started target={target.ExeName} ({target.Title})");
         return (true, null);
+    }
+
+    /// <summary>Validation done before touching the running engine. Returns an error message, or null when ready.</summary>
+    private static string? ValidateStartup(AppSettings snapshot)
+    {
+        var mode = snapshot.Engine.Mode;
+        if (mode == EngineSettings.ModeVision)
+        {
+            var vp = snapshot.Providers.FirstOrDefault(p => p.IsDefaultVision && p.Enabled)
+                     ?? snapshot.Providers.FirstOrDefault(p => p.IsDefaultText && p.Enabled);
+            if (vp is null) return "ยังไม่ได้ตั้งค่าผู้ให้บริการสำหรับ Vision (หน้าผู้ให้บริการ AI)";
+            if (string.IsNullOrWhiteSpace(vp.EffectiveVisionModel)) return $"ยังไม่ได้เลือกโมเดล Vision ของ \"{vp.Name}\" (หน้าผู้ให้บริการ AI)";
+            return null;
+        }
+        var tp = snapshot.Providers.FirstOrDefault(p => p.IsDefaultText && p.Enabled);
+        if (tp is null) return "ยังไม่ได้เลือกผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ (หน้าผู้ให้บริการ AI)";
+        if (string.IsNullOrWhiteSpace(tp.Model))
+            return $"ยังไม่ได้เลือกโมเดลของผู้ให้บริการเริ่มต้น \"{tp.Name}\" — เปิดหน้าตั้งค่า → ผู้ให้บริการ AI แล้วกด \"ทดสอบ & ดึงรายการโมเดล\"";
+        return null;
     }
 
     public void StopEngine()
@@ -172,11 +214,11 @@ public sealed class EngineHost : IDisposable
         BlocksChanged?.Invoke(blocks);
     }
 
-    private void PublishStopped(string message)
+    private void PublishStopped(string message, bool isError = false)
     {
         var b = LastStatus ?? new EngineStatus(false, true, true, _lastTarget?.ExeName ?? "", _lastTarget?.Title ?? "",
             _session.Settings.Engine.Mode, "", false, 0, 0, 0, 0, 0, "");
-        var st = b with { Running = false, Message = message, IsError = false, BlockCount = 0 };
+        var st = b with { Running = false, Message = message, IsError = isError, BlockCount = 0 };
         LastStatus = st;
         LastBlocks = Array.Empty<TranslatedBlock>();
         BlocksChanged?.Invoke(LastBlocks);

@@ -110,16 +110,18 @@ public partial class OverlayPage : SettingsPageBase
         var o = Session.Settings.Overlay;
         bool changed = false;
 
-        var fb = FallbackColorBox.Text?.Trim();
-        if (AppSettings.IsValidHexColor(fb) && !string.Equals(o.FallbackCardColor, fb, StringComparison.OrdinalIgnoreCase))
+        // Store exactly what the user typed (even while invalid) so SettingsSession.Validate can show an error
+        // and Save cannot silently ignore/overwrite a bad colour. Preview/Swatch fall back safely while invalid.
+        var fb = (FallbackColorBox.Text ?? "").Trim();
+        if (!string.Equals(o.FallbackCardColor, fb, StringComparison.Ordinal))
         {
-            o.FallbackCardColor = fb!.ToUpperInvariant();
+            o.FallbackCardColor = fb;
             changed = true;
         }
-        var tc = TextColorBox.Text?.Trim();
-        if (AppSettings.IsValidHexColor(tc) && !string.Equals(o.TextColor, tc, StringComparison.OrdinalIgnoreCase))
+        var tc = (TextColorBox.Text ?? "").Trim();
+        if (!string.Equals(o.TextColor, tc, StringComparison.Ordinal))
         {
-            o.TextColor = tc!.ToUpperInvariant();
+            o.TextColor = tc;
             changed = true;
         }
 

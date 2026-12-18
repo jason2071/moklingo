@@ -280,17 +280,30 @@ public class OcrVariantMatchingTests
     [InlineData("日本語", "日本語")]
     [InlineData("", "")]
     [InlineData("---", "")]
-    public void CacheKey_KeepsLettersAndDigitsOnly(string input, string expected)
+    public void CacheKey_KeepsLettersDigitsAndCombiningMarks(string input, string expected)
     {
         Assert.Equal(expected, TextNormalizer.CacheKey(input));
     }
 
+    [Fact]
+    public void CacheKey_KeepsCombiningMarks_DistinctFromBaseCharacter()
+    {
+        // decomposed dakuten must not collapse onto the unvoiced kana
+        Assert.NotEqual(TextNormalizer.CacheKey("か"), TextNormalizer.CacheKey("か\u3099"));
+        Assert.Equal("か\u3099", TextNormalizer.CacheKey("か\u3099"));
+    }
+
     [Theory]
     [InlineData("horoywaifus", "hornywaifus", true)]      // one wrong character
-    [InlineData("horoywaifuss", "horoywaifus", true)]     // one extra character
+    [InlineData("setings", "settings", true)]             // missing letter inside the word
     [InlineData("closeiesc", "closeesc", true)]           // "Close I Esc" vs "Close Esc"
     [InlineData("lustislandvillagehomywaifus", "lustislandvillagehornywaifus", true)]
     [InlineData("horoywaifus", "horoywaifus", true)]
+    [InlineData("horoywaifuss", "horoywaifus", false)]    // trailing letter overlaps with plural forms: safer to miss
+    [InlineData("newgame", "newgames", false)]            // plural is a different label
+    [InlineData("startgame", "startgames", false)]
+    [InlineData("settings", "setting", false)]
+    [InlineData("potion", "potions", false)]
     [InlineData("on", "off", false)]                      // too short for fuzzy
     [InlineData("game", "games", false)]                  // too short for fuzzy
     [InlineData("settings", "continue", false)]           // different words

@@ -159,18 +159,6 @@ public sealed class TranslationCache : IDisposable
         }
     }
 
-    public int Prune(TimeSpan maxAge)
-    {
-        lock (_gate)
-        {
-            using var conn = Open();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "DELETE FROM translations WHERE created_at < @cut";
-            cmd.Parameters.AddWithValue("@cut", DateTimeOffset.UtcNow.Subtract(maxAge).ToUnixTimeSeconds());
-            return cmd.ExecuteNonQuery();
-        }
-    }
-
     /// <summary>Hash of the OCR-noise-tolerant cache key (lower-case letters+digits only): "Settings." == "settings" == "Settings".</summary>
     public static string SourceHash(string sourceText)
     {
@@ -186,7 +174,7 @@ public sealed class TranslationCache : IDisposable
         {
             using var conn = Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT source_text, translation FROM translations WHERE provider=@prov AND model=@model AND src_lang=@src AND dst_lang=@dst AND glossary_hash=@gh";
+            cmd.CommandText = "SELECT source_text, translation FROM translations WHERE provider=@prov AND model=@model AND src_lang=@src AND dst_lang=@dst AND glossary_hash=@gh ORDER BY created_at DESC";
             cmd.Parameters.AddWithValue("@prov", baseUrl.Trim().TrimEnd('/'));
             cmd.Parameters.AddWithValue("@model", model.Trim());
             cmd.Parameters.AddWithValue("@src", srcLang);

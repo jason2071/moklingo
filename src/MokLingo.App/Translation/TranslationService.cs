@@ -78,16 +78,23 @@ public sealed class TranslationService
         var dst = _s.General.TargetLanguage;
         var terms = PromptBuilder.ActiveTerms(_s.Glossary, _gameKey);
         var glossaryHash = PromptBuilder.GlossaryHash(terms);
-        var scopeId = $"{provider.BaseUrl.Trim().TrimEnd('/')}|{provider.Model.Trim()}|{src}|{dst}|{glossaryHash}";
+        // Changing the custom prompt changes the translation style, so it must invalidate cached results.
+        // Empty prompt keeps the original glossary hash so existing cache entries stay valid.
+        var customPrompt = (_s.Engine.CustomPrompt ?? "").Trim();
+        var cacheHash = customPrompt.Length == 0
+            ? glossaryHash
+            : TextNormalizer.Sha(glossaryHash + "|prompt|" + TextNormalizer.Normalize(customPrompt));
+        var scopeId = $"{provider.BaseUrl.Trim().TrimEnd('/')}|{provider.Model.Trim()}|{src}|{dst}|{cacheHash}";
 
         var keys = lines.Select(l => TextNormalizer.CacheKey(l.Text)).ToList();
         var translations = new string[lines.Count];
         var fromCache = new bool[lines.Count];
+        var toRekey = new List<(string Source, string Translation)>();
 
         Dictionary<string, string> cached;
         try
         {
-            cached = _cache.GetMany(provider.BaseUrl, provider.Model, src, dst, glossaryHash, lines.Select(l => l.Text));
+            cached = _cache.GetMany(provider.BaseUrl, provider.Model, src, dst, cacheHash, lines.Select(l => l.Text));
         }
         catch (Exception ex)
         {
@@ -117,7 +124,7 @@ public sealed class TranslationService
         var unconfirmed = new List<string>();
         if (missing.Count > 0)
         {
-            var memory = EnsureScopeMemory(scopeId, provider, src, dst, glossaryHash);
+            var memory = EnsureScopeMemory(scopeId, provider, src, dst, cacheHash);
             foreach (var i in missing)
             {
                 var key = keys[i];
@@ -125,9 +132,10 @@ public sealed class TranslationService
 
                 (string Key, string Translation)? best = null;
                 double bestSim = 0;
+                bool bestSameKey = false;
                 foreach (var entry in memory)
                 {
-                    if (entry.Key == key) { best = entry; bestSim = 1; break; }
+                    if (entry.Key == key) { best = entry; bestSim = 1; bestSameKey = true; break; }
                     if (!TextNormalizer.IsFuzzyMatch(key, entry.Key)) continue;
                     double sim = TextNormalizer.Similarity(key, entry.Key);
                     if (sim > bestSim && !string.IsNullOrWhiteSpace(entry.Translation))
@@ -143,6 +151,9 @@ public sealed class TranslationService
                     fromCache[i] = true;
                     stats.FromCache++;
                     stats.FuzzyHits++;
+                    // Same normalized key but no exact DB hit means the row was stored under an older hash
+                    // (pre-normalized-key cache). Re-store it under the current key so the next lookup is exact.
+                    if (bestSameKey) toRekey.Add((lines[i].Text, best.Value.Translation));
                     continue;
                 }
 
@@ -226,15 +237,18 @@ public sealed class TranslationService
             if (!fromCache[i] && !string.IsNullOrWhiteSpace(translations[i]))
                 toStore.Add((lines[i].Text, translations[i]));
 
-        if (toStore.Count > 0)
+        if (toStore.Count > 0 || toRekey.Count > 0)
         {
-            try { _cache.PutMany(provider.BaseUrl, provider.Model, src, dst, glossaryHash, toStore); }
+            try { _cache.PutMany(provider.BaseUrl, provider.Model, src, dst, cacheHash, toStore.Concat(toRekey)); }
             catch (Exception ex) { _log("[cache] put failed: " + ex.Message); }
-            var memory = EnsureScopeMemory(scopeId, provider, src, dst, glossaryHash);
+            var memory = EnsureScopeMemory(scopeId, provider, src, dst, cacheHash);
             foreach (var (source, translation) in toStore)
             {
                 var key = TextNormalizer.CacheKey(source);
-                if (key.Length > 0) memory.Add((key, translation));
+                if (key.Length == 0) continue;
+                int existing = memory.FindIndex(e => e.Key == key);
+                if (existing >= 0) memory[existing] = (key, translation);
+                else memory.Add((key, translation));
             }
         }
 

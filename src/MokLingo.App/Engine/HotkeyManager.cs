@@ -32,6 +32,9 @@ public sealed class HotkeyManager : IDisposable
 
     public event Action<string>? RegistrationFailed;
 
+    /// <summary>Last failure (invalid/conflicting/unregisterable) from the most recent RegisterAll call.</summary>
+    public string LastError { get; private set; } = "";
+
     public HotkeyManager(Action<HotkeyAction> onPressed, Action<string> log)
     {
         _onPressed = onPressed;
@@ -49,6 +52,7 @@ public sealed class HotkeyManager : IDisposable
     /// <summary>(Re)registers all hotkeys from the settings. Invalid / conflicting ones are reported via RegistrationFailed.</summary>
     public void RegisterAll(HotkeySettings keys)
     {
+        LastError = "";
         UnregisterAll();
         var map = new (string Label, string Combo, HotkeyAction Action)[]
         {
@@ -61,8 +65,22 @@ public sealed class HotkeyManager : IDisposable
 
         foreach (var (label, combo, action) in map)
         {
-            if (!HotkeyUtil.TryNormalize(combo, out var normalized, out _)) continue;
-            if (!TryParse(normalized, out var mods, out var vk)) continue;
+            if (!HotkeyUtil.TryNormalize(combo, out var normalized, out var normError))
+            {
+                var bad = $"ปุ่มลัด \"{label}\" ({combo}) ใช้ไม่ได้: {normError}";
+                LastError = string.IsNullOrEmpty(LastError) ? bad : LastError + " | " + bad;
+                _log("[hotkey] " + bad);
+                RegistrationFailed?.Invoke(bad);
+                continue;
+            }
+            if (!TryParse(normalized, out var mods, out var vk))
+            {
+                var bad = $"ปุ่มลัด \"{label}\" ({normalized}) ไม่รองรับโดย Windows";
+                LastError = string.IsNullOrEmpty(LastError) ? bad : LastError + " | " + bad;
+                _log("[hotkey] " + bad);
+                RegistrationFailed?.Invoke(bad);
+                continue;
+            }
 
             int id = _nextId++;
             if (Native.RegisterHotKey(_source.Handle, id, mods, vk))
@@ -74,30 +92,11 @@ public sealed class HotkeyManager : IDisposable
             else
             {
                 var msg = $"ปุ่มลัด \"{label}\" ({normalized}) ใช้ไม่ได้ — อาจถูกโปรแกรมอื่นใช้อยู่";
+                LastError = string.IsNullOrEmpty(LastError) ? msg : LastError + " | " + msg;
                 _log("[hotkey] " + msg);
                 RegistrationFailed?.Invoke(msg);
             }
         }
-    }
-
-    public IReadOnlyList<string> RegisteredCombos(HotkeySettings keys)
-    {
-        // Returns the combos that are currently registered (for the Inspector footer).
-        var result = new List<string>();
-        var byAction = new Dictionary<HotkeyAction, string>
-        {
-            [HotkeyAction.ToggleAuto] = keys.ToggleAuto,
-            [HotkeyAction.TranslateNow] = keys.TranslateNow,
-            [HotkeyAction.VisionOnce] = keys.VisionOnce,
-            [HotkeyAction.ToggleInspector] = keys.ToggleInspector,
-            [HotkeyAction.ToggleOverlay] = keys.ToggleOverlay,
-        };
-        foreach (var (label, action) in _registered)
-        {
-            if (byAction.TryGetValue(action, out var combo) && HotkeyUtil.TryNormalize(combo, out var norm, out _))
-                result.Add($"{norm} {label}");
-        }
-        return result;
     }
 
     private void UnregisterAll()

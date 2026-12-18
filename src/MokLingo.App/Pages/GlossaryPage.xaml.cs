@@ -142,11 +142,13 @@ public partial class GlossaryPage : SettingsPageBase
         if (dlg.ShowDialog() != true) return;
         try
         {
-            var lines = File.ReadAllLines(dlg.FileName, Encoding.UTF8);
+            var csvText = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+            if (csvText.Length > 0 && csvText[0] == '\uFEFF') csvText = csvText[1..];
+            var records = ParseCsv(csvText);
             int added = 0, updatedOrSkipped = 0;
-            for (int i = 0; i < lines.Length; i++)
+            for (int i = 0; i < records.Count; i++)
             {
-                var cells = ParseCsvLine(lines[i]);
+                var cells = records[i];
                 if (cells.Count < 2) continue;
                 if (i == 0 && cells[0].Trim().Equals("GameKey", StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -159,10 +161,10 @@ public partial class GlossaryPage : SettingsPageBase
 
                 var existing = Session.Settings.Glossary.FirstOrDefault(g =>
                     g.GameKey.Equals(game, StringComparison.OrdinalIgnoreCase) &&
-                    g.Source.Equals(source, StringComparison.OrdinalIgnoreCase) &&
-                    g.Target == target);
+                    g.Source.Equals(source, StringComparison.OrdinalIgnoreCase));
                 if (existing is not null)
                 {
+                    existing.Target = target;
                     existing.Note = note;
                     existing.Enabled = enabled;
                     updatedOrSkipped++;
@@ -187,48 +189,42 @@ public partial class GlossaryPage : SettingsPageBase
 
     private static string Csv(string? s) => "\"" + (s ?? "").Replace("\"", "\"\"") + "\"";
 
-    private static List<string> ParseCsvLine(string line)
+    /// <summary>RFC-4180-style parser: supports quoted commas, escaped quotes and newlines inside quoted fields.</summary>
+    private static List<List<string>> ParseCsv(string text)
     {
-        var result = new List<string>();
-        var sb = new StringBuilder();
+        var rows = new List<List<string>>();
+        var row = new List<string>();
+        var field = new StringBuilder();
         bool inQuotes = false;
-        for (int i = 0; i < line.Length; i++)
+        for (int i = 0; i < text.Length; i++)
         {
-            char c = line[i];
+            char c = text[i];
             if (inQuotes)
             {
                 if (c == '"')
                 {
-                    if (i + 1 < line.Length && line[i + 1] == '"')
-                    {
-                        sb.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        inQuotes = false;
-                    }
+                    if (i + 1 < text.Length && text[i + 1] == '"') { field.Append('"'); i++; }
+                    else inQuotes = false;
                 }
-                else
-                {
-                    sb.Append(c);
-                }
+                else field.Append(c);
             }
-            else if (c == '"')
+            else if (c == '"') inQuotes = true;
+            else if (c == ',') { row.Add(field.ToString()); field.Clear(); }
+            else if (c == '\r' || c == '\n')
             {
-                inQuotes = true;
+                if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                row.Add(field.ToString());
+                field.Clear();
+                if (row.Count > 1 || row[0].Length > 0) rows.Add(row);
+                row = new List<string>();
             }
-            else if (c == ',')
-            {
-                result.Add(sb.ToString());
-                sb.Clear();
-            }
-            else
-            {
-                sb.Append(c);
-            }
+            else field.Append(c);
         }
-        result.Add(sb.ToString());
-        return result;
+        if (field.Length > 0 || row.Count > 0)
+        {
+            row.Add(field.ToString());
+            if (row.Count > 1 || row[0].Length > 0) rows.Add(row);
+        }
+        return rows;
     }
 }

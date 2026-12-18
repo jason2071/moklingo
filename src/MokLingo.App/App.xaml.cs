@@ -47,7 +47,7 @@ public partial class App : Application
             _session = new SettingsSession(AppPaths.SettingsFile, AppPaths.SecretsFile);
             _host = new EngineHost(_session);
             _host.InspectorToggleRequested += ToggleInspector;
-            _window = new SettingsWindow(_session);
+            _window = new SettingsWindow(_session, _host);
             _tray = new TrayIconService(ShowInspector, ShowSettings, ExitApp);
 
             // Normal launch opens the MAIN window = Inspector (control center). The settings window is secondary:

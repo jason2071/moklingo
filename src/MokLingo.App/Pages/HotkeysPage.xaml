@@ -74,7 +74,8 @@
             </Border>
 
             <Button Content="คืนค่าเริ่มต้นปุ่มลัด" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="ResetHotkeys_Click"/>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="หมายเหตุ: ปุ่มลัดจะถูกลงทะเบียนกับ Windows จริงเมื่อเอนจินทำงาน (P1 M2 ขึ้นไป) — ตอนนี้บันทึกและตรวจรูปแบบไว้ก่อน"/>
+            <TextBlock x:Name="HotkeyWarningText" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="ปุ่มลัดจะถูกลงทะเบียนกับ Windows ทันทีหลังบันทึก/เปิดแอป — ถ้าชนกับโปรแกรมอื่นจะขึ้นคำเตือนที่นี่"/>
         </StackPanel>
     </ScrollViewer>
 </pages:SettingsPageBase>

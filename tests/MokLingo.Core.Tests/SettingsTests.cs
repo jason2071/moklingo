@@ -197,6 +197,8 @@ public class AppSettingsTests
             var fromCorrupt = SettingsStore.Load(path);
             Assert.Equal(3, fromCorrupt.Providers.Count);
             Assert.Equal("th", fromCorrupt.General.TargetLanguage);
+            Assert.True(File.Exists(path + ".corrupt"));
+            Assert.Equal("{ this is not json !!", File.ReadAllText(path + ".corrupt"));
         }
         finally
         {
@@ -229,6 +231,7 @@ public class HotkeyUtilTests
     [InlineData("Ctrl+Alt+Nope")]
     [InlineData("Hyper+T")]
     [InlineData("Ctrl+F13")]
+    [InlineData("Ctrl+ก")]
     public void TryNormalize_InvalidInputs(string input)
     {
         Assert.False(HotkeyUtil.TryNormalize(input, out _, out var error));

@@ -7,8 +7,6 @@ public sealed class GeneralSettings : ObservableObject
 {
     private string _sourceLanguage = "en";
     private string _targetLanguage = "th";
-    private bool _startWithWindows;
-    private bool _startMinimizedToTray = true;
     private bool _hideOverlayWhenNotForeground = true;
     private string _lastTargetExe = "";
 
@@ -21,8 +19,6 @@ public sealed class GeneralSettings : ObservableObject
     /// <summary>Target language code: "th" (default).</summary>
     public string TargetLanguage { get => _targetLanguage; set => SetField(ref _targetLanguage, value); }
 
-    public bool StartWithWindows { get => _startWithWindows; set => SetField(ref _startWithWindows, value); }
-    public bool StartMinimizedToTray { get => _startMinimizedToTray; set => SetField(ref _startMinimizedToTray, value); }
     public bool HideOverlayWhenNotForeground { get => _hideOverlayWhenNotForeground; set => SetField(ref _hideOverlayWhenNotForeground, value); }
 }
 

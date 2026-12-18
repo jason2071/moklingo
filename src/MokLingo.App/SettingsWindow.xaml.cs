@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using MokLingo.App.Engine;
 using MokLingo.App.Pages;
 using MokLingo.App.Services;
 using MokLingo.Core;
@@ -15,7 +16,7 @@ public partial class SettingsWindow : Window
     private readonly SettingsPageBase[] _pages;
     private bool _exiting;
 
-    public SettingsWindow(SettingsSession session)
+    public SettingsWindow(SettingsSession session, EngineHost host)
     {
         _session = session;
         InitializeComponent();
@@ -28,7 +29,7 @@ public partial class SettingsWindow : Window
             new OverlayPage(session),
             new GlossaryPage(session),
             new HotkeysPage(session),
-            new AboutPage(session),
+            new AboutPage(session, host.ClearCache),
         };
 
         var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
@@ -71,6 +72,12 @@ public partial class SettingsWindow : Window
         {
             StatusText.Foreground = Res("Warn");
             StatusText.Text = "มีการเปลี่ยนแปลงที่ยังไม่บันทึก — กด \"บันทึก\" หรือ Ctrl+S";
+        }
+        else if (StatusText.Text.StartsWith("มีการเปลี่ยนแปลงที่ยังไม่บันทึก", StringComparison.Ordinal))
+        {
+            StatusText.Foreground = Res("TextMuted");
+            StatusText.Text = $"ข้อมูลอยู่ที่ {AppPaths.DataDir}";
+            StatusText.ToolTip = null;
         }
     }
 

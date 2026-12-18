@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -40,17 +41,24 @@ public static class TextNormalizer
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)), 0, 12).ToLowerInvariant();
 
     /// <summary>
-    /// Aggressive key for cache lookups and text-change detection: lower-case letters and digits only
+    /// Aggressive key for cache lookups and text-change detection: lower-case letters, digits and combining marks
     /// (spaces and punctuation are dropped). Unifies OCR jitter like "Horoy; Waifus>." / "Horoy Waifus"
-    /// or "Settings." / "Settings" / "settings".
+    /// or "Settings." / "Settings" / "settings", while keeping vowel/tone marks of languages that need them.
     /// </summary>
     public static string CacheKey(string? s)
     {
         if (string.IsNullOrEmpty(s)) return "";
         var sb = new StringBuilder(s.Length);
-        foreach (var ch in s)
+        foreach (var rune in s.EnumerateRunes())
         {
-            if (char.IsLetterOrDigit(ch)) sb.Append(char.ToLowerInvariant(ch));
+            var cat = Rune.GetUnicodeCategory(rune);
+            bool keep = cat is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter
+                or UnicodeCategory.TitlecaseLetter or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter
+                or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark
+                or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber;
+            if (!keep) continue;
+            if (rune.IsBmp) sb.Append(char.ToLowerInvariant((char)rune.Value));
+            else sb.Append(rune.ToString().ToLowerInvariant());
         }
         return sb.ToString();
     }
@@ -85,8 +93,8 @@ public static class TextNormalizer
 
     /// <summary>
     /// True when two cache keys differ only by a small OCR error (1-2 characters for typical labels).
-    /// Short keys and big length differences are never fuzzy-matched (so "on"/"off" or "new game"/"new games"-like
-    /// short labels don't collide accidentally... length is still checked loosely for long keys).
+    /// Short keys, big length differences and trailing word extensions (plural / suffix forms like
+    /// "newgame"/"newgames", "setting"/"settings") are never fuzzy-matched.
     /// </summary>
     public static bool IsFuzzyMatch(string? keyA, string? keyB)
     {
@@ -95,7 +103,21 @@ public static class TextNormalizer
         if (keyA == keyB) return true;
         int maxLen = Math.Max(keyA.Length, keyB.Length);
         if (Math.Abs(keyA.Length - keyB.Length) > Math.Max(2, maxLen / 5)) return false;
+        if (IsTrailingExtension(keyA, keyB) || IsTrailingExtension(keyB, keyA)) return false;
         return Similarity(keyA, keyB) >= FuzzyThreshold;
+    }
+
+    /// <summary>True when <paramref name="longer"/> is <paramref name="shorter"/> plus 1-2 trailing letters (plural/suffix).</summary>
+    private static bool IsTrailingExtension(string longer, string shorter)
+    {
+        if (longer.Length <= shorter.Length || longer.Length - shorter.Length > 2) return false;
+        if (!longer.StartsWith(shorter, StringComparison.Ordinal)) return false;
+        for (int i = shorter.Length; i < longer.Length; i++)
+        {
+            char c = longer[i];
+            if (c is < 'a' or > 'z') return false;
+        }
+        return true;
     }
 }
 

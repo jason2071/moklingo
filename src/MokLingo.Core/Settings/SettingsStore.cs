@@ -25,6 +25,8 @@ public static class SettingsStore
         }
         catch
         {
+            // Keep a copy of the unreadable file so the next Save cannot silently destroy the user's data.
+            try { File.Copy(path, path + ".corrupt", overwrite: true); } catch { /* best effort */ }
             return AppSettings.CreateDefault();
         }
     }

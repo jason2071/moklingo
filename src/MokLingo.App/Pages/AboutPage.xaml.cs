@@ -10,8 +10,11 @@ namespace MokLingo.App.Pages;
 
 public partial class AboutPage : SettingsPageBase
 {
-    public AboutPage(SettingsSession session) : base(session)
+    private readonly Func<(bool Ok, string? Error)>? _clearCache;
+
+    public AboutPage(SettingsSession session, Func<(bool Ok, string? Error)>? clearCache = null) : base(session)
     {
+        _clearCache = clearCache;
         InitializeComponent();
         Reload();
     }
@@ -27,13 +30,13 @@ public partial class AboutPage : SettingsPageBase
                 $"การตั้งค่า          : {AppPaths.SettingsFile}\n" +
                 $"คีย์ API (DPAPI)  : {AppPaths.SecretsFile}\n" +
                 $"Log                 : {AppPaths.LogsDir}\n" +
-                $"Cache (ภายหลัง)   : {AppPaths.CacheFile}";
+                $"Cache               : {AppPaths.CacheFile}";
             KeysText.Text = Session.Secrets.Count == 0
                 ? "ยังไม่มีคีย์ที่บันทึกไว้"
                 : $"มีคีย์ที่บันทึกไว้ {Session.Secrets.Count} รายการ (เข้ารหัสด้วย DPAPI)";
             AboutText.Text =
-                $"เวอร์ชัน {version} — P1: หน้าตั้งค่าและจัดการ · {RuntimeInformation.FrameworkDescription} · {RuntimeInformation.OSDescription}\n" +
-                "เอนจินแปล / overlay / capture จะตามมาใน M2–M5 ตามแผน (ดู docs/DECISIONS.md และ spike/RESULTS.md)";
+                $"เวอร์ชัน {version} — {RuntimeInformation.FrameworkDescription} · {RuntimeInformation.OSDescription}\n" +
+                "จับภาพหน้าต่างเกม (WGC) · OCR ในเครื่อง · แปลด้วย LLM · overlay click-through · cache SQLite";
         });
     }
 
@@ -59,6 +62,24 @@ public partial class AboutPage : SettingsPageBase
         Session.Secrets.Clear();
         Session.MarkDirty();
         Reload();
+    }
+
+    private void ClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        var r = MessageBox.Show("ล้างคำแปลที่แคชไว้ทั้งหมด? (รอบหน้าจะต้องแปลใหม่ผ่าน LLM)", "MokLingo", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (r != MessageBoxResult.Yes) return;
+        if (_clearCache is null) return;
+        try
+        {
+            var (ok, error) = _clearCache();
+            if (ok) MessageBox.Show("ล้าง cache คำแปลแล้ว", "MokLingo", MessageBoxButton.OK, MessageBoxImage.Information);
+            else MessageBox.Show("ล้าง cache ไม่สำเร็จ: " + error, "MokLingo", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("clear cache failed", ex);
+            MessageBox.Show("ล้าง cache ไม่สำเร็จ: " + ex.Message, "MokLingo", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void ResetAll_Click(object sender, RoutedEventArgs e)

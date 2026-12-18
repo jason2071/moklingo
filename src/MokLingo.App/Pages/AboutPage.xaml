@@ -13,7 +13,8 @@
                                Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="20"/>
                     <Button Content="เปิดโฟลเดอร์ข้อมูล" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="OpenDataFolder_Click"/>
                     <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0"
-                               Text="settings.json — การตั้งค่าทั้งหมด (ไม่มีความลับ) · secrets.dat — คีย์ API เข้ารหัสด้วย Windows DPAPI (ถอดได้เฉพาะผู้ใช้ Windows คนนี้บนเครื่องนี้) · logs — log ของแอป · cache.db — จะใช้เมื่อทำ cache (M4)"/>
+                               Text="settings.json — การตั้งค่าทั้งหมด (ไม่มีความลับ) · secrets.dat — คีย์ API เข้ารหัสด้วย Windows DPAPI (ถอดได้เฉพาะผู้ใช้ Windows คนนี้บนเครื่องนี้) · logs — log ของแอป · cache.db — คำแปลที่แคชไว้"/>
+                    <Button Content="ล้าง cache คำแปล" Style="{StaticResource DangerButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="ClearCache_Click"/>
                 </StackPanel>
             </Border>
 

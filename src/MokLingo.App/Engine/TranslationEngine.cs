@@ -83,6 +83,8 @@ public sealed class TranslationEngine : IDisposable
     private HashSet<string> _pendingConfirm = new(StringComparer.Ordinal);  // misses waiting to be seen a second time
     private int _confirmRequest;                                            // worker -> WGC thread: run one more OCR pass soon
     private IReadOnlyList<TranslatedBlock> _blocks = Array.Empty<TranslatedBlock>();
+    private byte[]? _lastVisionThumb;
+    private long _lastVisionCallMs;
 
     // stats / status
     private long _ocrMs, _llmMs;
@@ -140,6 +142,8 @@ public sealed class TranslationEngine : IDisposable
         _pendingConfirm.Clear();
         Interlocked.Exchange(ref _confirmRequest, 0);
         _blocks = Array.Empty<TranslatedBlock>();
+        _lastVisionThumb = null;
+        _lastVisionCallMs = 0;
         _prevThumb = null;
         _refThumb = null;
         Array.Clear(_stableCounts);
@@ -275,6 +279,7 @@ public sealed class TranslationEngine : IDisposable
             _lastScreenHash = "";
             _prevKeys.Clear();
             _pendingConfirm.Clear();
+            _lastVisionThumb = null;
             _ui.BeginInvoke(new Action(() =>
             {
                 if (!_stop) ClearBlocks();
@@ -290,6 +295,10 @@ public sealed class TranslationEngine : IDisposable
 
         bool trigger;
         bool strong = false;
+        int streak = Interlocked.CompareExchange(ref _unchangedStreak, 0, 0);
+        double pollMs = 1000.0 / Math.Clamp(_s.Engine.OcrPollMaxPerSec, 0.2, 10);
+        if (streak >= 3) pollMs = Math.Clamp(_s.Engine.OcrBackoffSec, 0.2, 10) * 1000;
+
         if (_refThumb is null)
         {
             _refThumb = thumb;
@@ -303,16 +312,13 @@ public sealed class TranslationEngine : IDisposable
             var dHi = FrameDiff.Compare(_prevThumb!, thumb, 45);
             _prevThumb = thumb;
 
-            var (_, sHi) = FrameDiff.UpdateStable(_refThumb, thumb, _stableCounts, 2, 45);
+            var (_, sHi) = FrameDiff.UpdateStable(_refThumb, thumb, _stableCounts, _s.Engine.StableSamples, 45);
 
             // fast path: dense high-delta change (full-screen / panel) or persistent focused change
             strong = dHi.FocusMax >= _s.Engine.HiFocusThreshold || sHi >= _s.Engine.HiStableFocusThreshold;
 
             // activity gate: anything moving -> OCR poll, rate-limited and backed off while the text stays the same
             bool activity = dLo.MeanAbs >= _s.Engine.ActivityMeanAbs || dLo.FocusMax >= 15;
-            int streak = Interlocked.CompareExchange(ref _unchangedStreak, 0, 0);
-            double pollMs = 1000.0 / Math.Clamp(_s.Engine.OcrPollMaxPerSec, 0.2, 10);
-            if (streak >= 3) pollMs = Math.Clamp(_s.Engine.OcrBackoffSec, 0.2, 10) * 1000;
             bool poll = activity && now >= _nextPollAllowedMs;
 
             trigger = strong || poll;
@@ -320,9 +326,17 @@ public sealed class TranslationEngine : IDisposable
         }
 
         bool auto = _auto;
+        if (!auto && force == 0) Interlocked.Exchange(ref _confirmRequest, 0);
+
         // "Confirmation poll": the worker saw lines that are not translated yet (OCR flicker / new text) and wants one
-        // more OCR pass soon to verify they are stable before calling the LLM.
-        int confirm = Interlocked.Exchange(ref _confirmRequest, 0);
+        // more OCR pass soon to verify they are stable before calling the LLM. It shares the same rate limit/backoff
+        // as normal OCR polls instead of bypassing them (which would loop forever on flickering text).
+        int confirm = 0;
+        if (force == 0 && auto && Volatile.Read(ref _confirmRequest) != 0 && now >= _nextPollAllowedMs)
+        {
+            confirm = Interlocked.Exchange(ref _confirmRequest, 0);
+            if (confirm != 0) _nextPollAllowedMs = now + pollMs;
+        }
         if (force == 0 && (!auto || (!trigger && confirm == 0))) return;
 
         if (strong || force != 0)
@@ -426,7 +440,7 @@ public sealed class TranslationEngine : IDisposable
         string mode = _s.Engine.Mode;
         if (mode == EngineSettings.ModeVision || force == 2)
         {
-            RunVision(snap, manual: force == 2);
+            RunVision(snap, manual: force != 0);
             return;
         }
 
@@ -440,7 +454,6 @@ public sealed class TranslationEngine : IDisposable
 
         if (lines.Count == 0)
         {
-            Interlocked.Exchange(ref _unchangedStreak, 0);
             _lastScreenHash = "";
             _prevKeys.Clear();
             _pendingConfirm.Clear();
@@ -451,6 +464,7 @@ public sealed class TranslationEngine : IDisposable
                 RunVision(snap, manual: false);
                 return;
             }
+            Interlocked.Exchange(ref _unchangedStreak, 0);
             _log($"[ocr] {rawLines.Count} raw → 0 usable lines ({_ocrMs} ms)");
             ClearBlocks();
             SetStatus($"ไม่พบข้อความที่แปลได้บนหน้าจอนี้ (OCR {_ocrMs} ms)");
@@ -468,7 +482,6 @@ public sealed class TranslationEngine : IDisposable
             SetStatus($"ข้อความเดิม — ไม่ต้องแปลใหม่ (OCR {_ocrMs} ms)");
             return;
         }
-        Interlocked.Exchange(ref _unchangedStreak, 0);
         _lastScreenHash = screenHash;
 
         SetStatus("กำลังแปล…");
@@ -485,6 +498,7 @@ public sealed class TranslationEngine : IDisposable
         _prevKeys = new HashSet<string>(keys.Where(k => k.Length > 0), StringComparer.Ordinal);
         _pendingConfirm = new HashSet<string>(roundResult.UnconfirmedKeys, StringComparer.Ordinal);
         if (_pendingConfirm.Count > 0) Interlocked.Exchange(ref _confirmRequest, 1);
+        else Interlocked.Exchange(ref _confirmRequest, 0);
 
         var blocks = new List<TranslatedBlock>();
         foreach (var t in roundResult.Lines)
@@ -506,7 +520,8 @@ public sealed class TranslationEngine : IDisposable
             if (roundResult.UnconfirmedLines > 0)
             {
                 // Only flickering / brand-new lines: nothing to show yet, the confirm poll will verify them.
-                ClearBlocks();
+                if (_blocks.Count > 0) ClearBlocks();
+                Interlocked.Increment(ref _unchangedStreak);
                 SetStatus("รอข้อความนิ่ง…");
                 return;
             }
@@ -521,6 +536,17 @@ public sealed class TranslationEngine : IDisposable
             return;
         }
 
+        // OCR character jitter on animated backgrounds changes the raw screen hash even when every line resolves
+        // to the same translations. Don't repaint or reset the backoff streak in that case.
+        bool sameBlocks = force == 0 && BlocksEquivalent(_blocks, blocks);
+        if (sameBlocks)
+        {
+            Interlocked.Increment(ref _unchangedStreak);
+            SetStatus(_pendingConfirm.Count > 0 ? "รอข้อความนิ่ง…" : $"ข้อความเดิม — ไม่ต้องแปลใหม่ (OCR {_ocrMs} ms)");
+            return;
+        }
+
+        Interlocked.Exchange(ref _unchangedStreak, 0);
         _blocks = blocks;
         RaiseBlocks();
         PushOverlay(snap.Width, snap.Height);
@@ -528,6 +554,23 @@ public sealed class TranslationEngine : IDisposable
         if (stats.LlmCalls > 0) parts.Add($"LLM {stats.LlmCalls} คำขอ");
         if (stats.FromCache > 0) parts.Add($"cache {stats.FromCache}");
         SetStatus(string.Join(" · ", parts));
+    }
+
+    private static bool BlocksEquivalent(IReadOnlyList<TranslatedBlock> a, IReadOnlyList<TranslatedBlock> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            // OCR bounding boxes jitter by a few pixels on animated backgrounds; treat that as the same card.
+            if (!string.Equals(x.Source, y.Source, StringComparison.Ordinal)
+                || !string.Equals(x.Translation, y.Translation, StringComparison.Ordinal)
+                || Math.Abs(x.X - y.X) > 8 || Math.Abs(x.Y - y.Y) > 8
+                || Math.Abs(x.W - y.W) > 8 || Math.Abs(x.H - y.H) > 8
+                || Math.Abs(x.GlyphH - y.GlyphH) > 8) return false;
+        }
+        return true;
     }
 
     private void RunVision(FrameSnapshot snap, bool manual)
@@ -538,6 +581,23 @@ public sealed class TranslationEngine : IDisposable
             SetStatus(manual ? "ยังไม่ได้ตั้งค่าผู้ให้บริการ/โมเดล Vision (หน้าผู้ให้บริการ AI)" : "OCR ไม่พบข้อความ และยังไม่ได้ตั้งค่า Vision", isError: true);
             return;
         }
+
+        // Vision is expensive: an unchanged/near-unchanged image (water animation) must not call the provider again.
+        var thumb = FrameDiff.Thumb(snap.Bgra, snap.Width, snap.Height);
+        if (!manual && _lastVisionThumb is not null)
+        {
+            var d = FrameDiff.Compare(_lastVisionThumb, thumb, 20);
+            long minGapMs = (long)(Math.Clamp(_s.Engine.OcrBackoffSec, 0.2, 10) * 1000);
+            int minFocus = Math.Min(_s.Engine.HiFocusThreshold, 40); // ~12% of one focus window
+            if (d.FocusMax < minFocus || Environment.TickCount64 - _lastVisionCallMs < minGapMs)
+            {
+                Interlocked.Increment(ref _unchangedStreak);
+                SetStatus("ภาพเดิม — ไม่ต้องแปล Vision ใหม่");
+                return;
+            }
+        }
+        _lastVisionThumb = thumb;
+        _lastVisionCallMs = Environment.TickCount64;
 
         SetStatus("Vision กำลังอ่านภาพ…");
         var (boxes, ms, err, providerName) = _service.TranslateVisionAsync(snap, _cts.Token).GetAwaiter().GetResult();
@@ -573,6 +633,7 @@ public sealed class TranslationEngine : IDisposable
         _lastScreenHash = "";
         _prevKeys.Clear();
         _pendingConfirm.Clear();
+        Interlocked.Exchange(ref _confirmRequest, 0);
         RaiseBlocks();
         PushOverlay(snap.Width, snap.Height);
         SetStatus($"Vision แปลแล้ว {blocks.Count} จุด · {ms} ms");

@@ -14,6 +14,8 @@ public sealed class SettingsSession
     public SecretStore Secrets { get; }
     public bool IsDirty { get; private set; }
     public DateTime? LastSavedAt { get; private set; }
+    /// <summary>Last hotkey registration failure reported by the engine host (shown on the Hotkeys page).</summary>
+    public string HotkeyWarning { get; set; } = "";
 
     public event Action? DirtyChanged;
     public event Action? Reloaded;

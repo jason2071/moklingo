@@ -74,7 +74,7 @@ src/MokLingo.App     WPF app: App/SettingsWindow/InspectorWindow, Pages/ (7 ห�
 src/MokLingo.Core    AppPaths, Settings/ (AppSettings, SettingsStore, HotkeyUtil, ModelCatalog),
                      Text/ (OcrTextFilter, TextNormalizer), Translation/ (PromptBuilder, LlmResponseParser, TranslationCache),
                      Capture/FrameDiff — ไม่ผูก Win32, unit-test ได้
-tests/MokLingo.Core.Tests   61 unit tests (settings, model catalog, OCR filter, prompt/glossary, parser, cache, frame diff, hotkeys)
+tests/MokLingo.Core.Tests   unit tests (settings, model catalog, OCR filter, prompt/glossary, parser, cache, frame diff, hotkeys)
 spike/               P0 experiments + RESULTS.md (ไม่ ship)
 docs/                DECISIONS.md, USAGE.md, screenshots/
 ```
@@ -84,7 +84,7 @@ docs/                DECISIONS.md, USAGE.md, screenshots/
 ```powershell
 make            # help — list targets
 make build      # build solution (Debug)
-make test       # unit tests (61)
+make test       # unit tests
 make run        # run the app (Inspector = main window)
 make run-tray   # run hidden in the system tray
 make publish    # single-file self-contained exe -> artifacts/publish/MokLingo.exe (~74 MB)

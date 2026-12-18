@@ -60,7 +60,7 @@ public static class HotkeyUtil
 
         string keyCanon;
         key = key.Trim();
-        if (key.Length == 1 && char.IsLetterOrDigit(key[0]))
+        if (key.Length == 1 && IsAsciiLetterOrDigit(key[0]))
         {
             keyCanon = key.ToUpperInvariant();
         }
@@ -82,6 +82,11 @@ public static class HotkeyUtil
         normalized = string.Join("+", ModifierOrder.Where(mods.Contains).Append(keyCanon));
         return true;
     }
+
+    // Must match HotkeyManager.TryParse's virtual-key support (A-Z, 0-9 only): a key that validates here
+    // must actually register with RegisterHotKey.
+    private static bool IsAsciiLetterOrDigit(char c) =>
+        c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9';
 
     /// <summary>Checks every hotkey in the settings: normalizes valid ones in place, returns error messages for invalid/duplicate ones.</summary>
     public static List<string> ValidateAll(HotkeySettings hotkeys)

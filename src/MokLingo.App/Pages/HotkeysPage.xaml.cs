@@ -24,6 +24,8 @@ public partial class HotkeysPage : SettingsPageBase
             VisionOnceBox.Text = h.VisionOnce;
             ToggleInspectorBox.Text = h.ToggleInspector;
             ToggleOverlayBox.Text = h.ToggleOverlay;
+            HotkeyWarningText.Text = Session.HotkeyWarning;
+            HotkeyWarningText.Visibility = string.IsNullOrWhiteSpace(Session.HotkeyWarning) ? Visibility.Collapsed : Visibility.Visible;
         });
     }
 
