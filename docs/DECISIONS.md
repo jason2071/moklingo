@@ -100,3 +100,15 @@
 - **Save:** `SaveWithFeedback` reload เฉพาะหน้า Overlay + Hotkeys (ที่ข้อความถูก normalize ตอนบันทึก) — หน้าอื่นคงสถานะ UI (ผลทดสอบเชื่อมต่อ, รายการที่เปิดอยู่)
 - **ทดสอบจริง:** OpenRouter → "472 โมเดลข้อความ (เรียงตามชื่อ) • 132–153 ms" (ไม่ต้องใช้คีย์), ค้นหา `claude` → "พบ 38 จาก 472", เลือก `anthropic/claude-fable-5` → บันทึก → settings.json ถูกต้อง; LM Studio → 1 โมเดล (ตัด embedding ออก) เลือกอัตโนมัติ; unit tests ModelCatalog 10 เคส (รวมทั้งหมด 31 tests)
 - **ภาพ:** `docs/screenshots/08-model-picker.png` + อัปเดต `02-providers.png`
+## D-016 แก้ validation ที่ผูกข้าม provider (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** ตั้ง OpenRouter (คีย์ + เลือกโมเดล) แล้วกดบันทึก → ถูกบล็อกด้วยข้อความ "ยังไม่ได้ระบุโมเดลของ ""LM Studio (เครื่องนี้)"" …" ทั้งที่ผู้ใช้ไม่ได้แตะ LM Studio — เพราะ preset LM Studio ถูกตั้งเป็นผู้ให้บริการเริ่มต้นตั้งแต่แรกและยังไม่มีโมเดล
+- **แก้ 4 ส่วน:**
+  1. `SettingsSession.Validate()` เหลือ blocking เฉพาะ input ที่ผู้ใช้พิมพ์ผิดเอง: Base URL ของ provider ที่ **เปิดใช้**, id ซ้ำ, hotkey ผิดรูปแบบ/ซ้ำ, สี hex — เรื่อง "ยังไม่พร้อมแปล" (default ไม่มีโมเดล / ไม่มีคีย์ / ไม่มี default / โหมด Vision ไม่มี vision default) ย้ายไป `Warnings()` → บันทึกผ่าน + footer สีเหลือง "บันทึกแล้ว • HH:mm:ss — ยังไม่พร้อมแปล: …" (tooltip = รายการเต็ม) + เขียน log
+  2. `ProvidersPage.MaybePromoteTextDefault`: เมื่อผู้ใช้กำหนดโมเดลให้ provider ใด (เลือกจากรายการ / พิมพ์ id เอง / auto-pick ตอน fetch) และ default เดิมยังไม่พร้อม (ไม่มีโมเดล/ถูกปิด/ไม่มี) → provider นั้นเป็น default text (และ default vision ถ้ายังไม่มีตัวที่ใช้ได้) อัตโนมัติ + checkbox และบรรทัดสถานะอัปเดต; ถ้า default เดิมพร้อมอยู่จะไม่แตะ (กันแย่ง default)
+  3. `ReassignDefaultsAwayFrom`: ปิดใช้งาน provider ที่เป็น default → ย้าย default ไป provider ที่เปิดใช้และมีโมเดลก่อน (ถ้าไม่มีเลย → ไม่มี default, เป็นแค่ warning)
+  4. `UpdateDefaultStatus` + `DefaultStatusText`: โชว์เสมอว่า "ผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ: <ชื่อ> · <โมเดล>" (เขียว) หรือ "⚠ … ยังไม่ได้เลือกโมเดล (เลือกโมเดลของผู้ให้บริการที่ต้องการ ระบบจะตั้งเป็นค่าเริ่มต้นให้เอง)" (เหลือง); `AppSettings.Normalize`: ถ้าไม่มี default text → เลือก provider ที่เปิดใช้และมีโมเดลก่อน; โหมด vision ที่ไม่มี vision default → ใช้ text default
+- **ทดสอบจริง (UIA):**
+  - fresh → OpenRouter → fetch → ค้นหา `claude` → เลือก → checkbox default (text+Vision) ติดเอง, บรรทัดสถานะเขียว → บันทึกผ่าน (footer เหลืองเตือนเรื่อง API Key) → ใส่คีย์ → บันทึกเขียว
+  - fresh → เปลี่ยน setting ที่หน้า General → บันทึกผ่าน (footer เหลืองเตือน "LM Studio ยังไม่ได้เลือกโมเดล…") — ไม่บล็อกข้าม provider อีก
+  - unit tests 33/33 (เพิ่ม Normalize: เลือก provider ที่มีโมเดลเมื่อไม่มี default, vision mode ใช้ text default)
+- **ภาพ:** อัปเดต `02-providers.png` (มีบรรทัดสถานะ default) และ `08-model-picker.png`

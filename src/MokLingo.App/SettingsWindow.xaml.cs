@@ -76,20 +76,34 @@ public partial class SettingsWindow : Window
 
     private bool SaveWithFeedback()
     {
-        if (_session.Save(out var errors))
+        if (_session.Save(out var errors, out var warnings))
         {
             // Reload only the pages whose displayed text gets normalized on save (Overlay hex colours, Hotkeys
             // "alt+ctrl+t" -> "Ctrl+Alt+T"). Other pages keep their UI state (provider test result, open picker, ...).
             _pages[3].Reload();
             _pages[5].Reload();
-            StatusText.Foreground = Res("Good");
-            StatusText.Text = $"บันทึกแล้ว • {_session.LastSavedAt:HH:mm:ss} • {AppPaths.SettingsFile}";
-            AppLog.Info("settings saved");
+
+            var time = _session.LastSavedAt?.ToString("HH:mm:ss");
+            if (warnings.Count == 0)
+            {
+                StatusText.Foreground = Res("Good");
+                StatusText.Text = $"บันทึกแล้ว • {time} • {AppPaths.SettingsFile}";
+                StatusText.ToolTip = null;
+            }
+            else
+            {
+                // Saved fine, but translating is not ready yet (e.g. default provider has no model / no API key).
+                StatusText.Foreground = Res("Warn");
+                StatusText.Text = $"บันทึกแล้ว • {time} — ยังไม่พร้อมแปล: {warnings[0]}" + (warnings.Count > 1 ? $" (+{warnings.Count - 1} — ชี้เพื่อดูทั้งหมด)" : "");
+                StatusText.ToolTip = string.Join("\n", warnings);
+            }
+            AppLog.Info("settings saved" + (warnings.Count > 0 ? $" (warnings: {string.Join(" | ", warnings)})" : ""));
             return true;
         }
 
         StatusText.Foreground = Res("Bad");
         StatusText.Text = "บันทึกไม่สำเร็จ: " + errors[0];
+        StatusText.ToolTip = string.Join("\n", errors);
         MessageBox.Show("ยังบันทึกไม่ได้ เพราะ:\n\n• " + string.Join("\n• ", errors), "MokLingo — ตรวจสอบการตั้งค่า", MessageBoxButton.OK, MessageBoxImage.Warning);
         return false;
     }

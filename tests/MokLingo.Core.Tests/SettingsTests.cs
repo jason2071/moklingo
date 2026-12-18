@@ -157,6 +157,30 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void Normalize_NoTextDefault_PrefersEnabledProviderThatHasAModel()
+    {
+        var s = AppSettings.CreateDefault();
+        foreach (var p in s.Providers) p.IsDefaultText = false;
+        s.Providers.Single(p => p.Id == "openrouter").Model = "anthropic/claude-fable-5";
+
+        s.Normalize();
+
+        Assert.Equal("openrouter", s.Providers.Single(p => p.IsDefaultText).Id);
+    }
+
+    [Fact]
+    public void Normalize_VisionModeWithoutVisionDefault_ReusesTextDefault()
+    {
+        var s = AppSettings.CreateDefault();
+        s.Providers.Single(p => p.Id == "lmstudio").IsDefaultVision = false;
+        s.Engine.Mode = EngineSettings.ModeVision;
+
+        s.Normalize();
+
+        Assert.Equal("lmstudio", s.Providers.Single(p => p.IsDefaultVision).Id);
+    }
+
+    [Fact]
     public void Load_MissingOrCorruptFile_ReturnsDefaults()
     {
         var dir = Path.Combine(Path.GetTempPath(), "moklingo-tests-" + Guid.NewGuid().ToString("N"));

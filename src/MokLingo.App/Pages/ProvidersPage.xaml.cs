@@ -63,6 +63,7 @@ public partial class ProvidersPage : SettingsPageBase
             SearchHint.Visibility = Visibility.Visible;
         });
         UpdateModelInfoText();
+        UpdateDefaultStatus();
     }
 
     private string SecretStatusText(ProviderConfig p) =>
@@ -148,7 +149,8 @@ public partial class ProvidersPage : SettingsPageBase
             {
                 // Single text model (LM Studio): pick it automatically.
                 provider.Model = _models[0].Id;
-                Init(() => ModelBox.Text = provider.Model);
+                MaybePromoteTextDefault(provider);
+                SyncDefaultCheckboxes(provider);
                 Session.MarkDirty();
             }
             else if (_models.Count > 1 && string.IsNullOrWhiteSpace(provider.Model))
@@ -157,6 +159,7 @@ public partial class ProvidersPage : SettingsPageBase
                 OpenPicker(forVision: false);
             }
             UpdateModelInfoText();
+            UpdateDefaultStatus();
         }
         finally
         {
@@ -170,8 +173,11 @@ public partial class ProvidersPage : SettingsPageBase
         var text = (ModelBox.Text ?? "").Trim();
         if (_current.Model == text) return;
         _current.Model = text;
+        if (text.Length > 0) MaybePromoteTextDefault(_current);
         Init(() => ModelBox.Text = text);
+        SyncDefaultCheckboxes(_current);
         UpdateModelInfoText();
+        UpdateDefaultStatus();
         Session.MarkDirty();
     }
 
@@ -313,15 +319,92 @@ public partial class ProvidersPage : SettingsPageBase
             if (provider.Model != m.Id)
             {
                 provider.Model = m.Id;
+                MaybePromoteTextDefault(provider);
                 Session.MarkDirty();
             }
             Init(() =>
             {
                 ModelBox.Text = m.Id;
                 ClosePickerCore();
+                DefaultTextBox.IsChecked = provider.IsDefaultText;
+                DefaultVisionBox.IsChecked = provider.IsDefaultVision;
             });
         }
         UpdateModelInfoText();
+        UpdateDefaultStatus();
+    }
+
+    // ---------------------------------------------------------------- defaults
+
+    /// <summary>
+    /// Configuring one provider must never require finishing another one first: when a model is assigned to this
+    /// provider and the current text default is still unfinished (no model / disabled / none), this provider
+    /// becomes the default (for text, and for Vision when no usable Vision default exists).
+    /// An already-configured default is left untouched — use the checkboxes to switch explicitly.
+    /// </summary>
+    private void MaybePromoteTextDefault(ProviderConfig provider)
+    {
+        var s = Session.Settings;
+        var current = s.Providers.FirstOrDefault(p => p.IsDefaultText);
+        bool currentReady = current is not null && current.Enabled && !string.IsNullOrWhiteSpace(current.Model);
+        if (currentReady) return;
+
+        if (!provider.IsDefaultText)
+            foreach (var p in s.Providers) p.IsDefaultText = ReferenceEquals(p, provider);
+
+        if (provider.Enabled)
+        {
+            var vision = s.Providers.FirstOrDefault(p => p.IsDefaultVision);
+            bool visionReady = vision is not null && vision.Enabled && !string.IsNullOrWhiteSpace(vision.EffectiveVisionModel);
+            if (!visionReady && !provider.IsDefaultVision)
+                foreach (var p in s.Providers) p.IsDefaultVision = ReferenceEquals(p, provider);
+        }
+    }
+
+    /// <summary>When a default provider gets disabled, hand the default over to the best remaining enabled provider.</summary>
+    private void ReassignDefaultsAwayFrom(ProviderConfig disabled)
+    {
+        var s = Session.Settings;
+        if (disabled.IsDefaultText)
+        {
+            var next = s.Providers.FirstOrDefault(p => p.Enabled && !ReferenceEquals(p, disabled) && !string.IsNullOrWhiteSpace(p.Model))
+                       ?? s.Providers.FirstOrDefault(p => p.Enabled && !ReferenceEquals(p, disabled));
+            foreach (var p in s.Providers) p.IsDefaultText = ReferenceEquals(p, next);
+        }
+        if (disabled.IsDefaultVision)
+        {
+            var next = s.Providers.FirstOrDefault(p => p.Enabled && !ReferenceEquals(p, disabled) && !string.IsNullOrWhiteSpace(p.EffectiveVisionModel))
+                       ?? s.Providers.FirstOrDefault(p => p.Enabled && !ReferenceEquals(p, disabled));
+            foreach (var p in s.Providers) p.IsDefaultVision = ReferenceEquals(p, next);
+        }
+    }
+
+    private void SyncDefaultCheckboxes(ProviderConfig provider)
+    {
+        Init(() =>
+        {
+            DefaultTextBox.IsChecked = provider.IsDefaultText;
+            DefaultVisionBox.IsChecked = provider.IsDefaultVision;
+        });
+    }
+
+    /// <summary>Always shows who the text default is and whether it is ready, so the relationship is never a mystery.</summary>
+    private void UpdateDefaultStatus()
+    {
+        var s = Session.Settings;
+        var tp = s.Providers.FirstOrDefault(p => p.IsDefaultText);
+        if (tp is null)
+        {
+            DefaultStatusText.Foreground = Res("Warn");
+            DefaultStatusText.Text = "⚠ ยังไม่ได้เลือกผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ";
+            return;
+        }
+
+        bool ready = tp.Enabled && !string.IsNullOrWhiteSpace(tp.Model);
+        DefaultStatusText.Foreground = Res(ready ? "Good" : "Warn");
+        DefaultStatusText.Text = ready
+            ? $"ผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ: {tp.Name} · {tp.Model}"
+            : $"⚠ ผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ: {tp.Name} — ยังไม่ได้เลือกโมเดล (เลือกโมเดลของผู้ให้บริการที่ต้องการ ระบบจะตั้งเป็นค่าเริ่มต้นให้เอง)";
     }
 
     private void ModelPick_Click(object sender, RoutedEventArgs e) => OpenPicker(forVision: false);
@@ -342,6 +425,7 @@ public partial class ProvidersPage : SettingsPageBase
                 p.IsDefaultText = on && ReferenceEquals(p, _current);
             DefaultTextBox.IsChecked = _current.IsDefaultText;
         });
+        UpdateDefaultStatus();
         Session.MarkDirty();
     }
 
@@ -355,6 +439,7 @@ public partial class ProvidersPage : SettingsPageBase
                 p.IsDefaultVision = on && ReferenceEquals(p, _current);
             DefaultVisionBox.IsChecked = _current.IsDefaultVision;
         });
+        SyncDefaultCheckboxes(_current);
         Session.MarkDirty();
     }
 
@@ -364,6 +449,9 @@ public partial class ProvidersPage : SettingsPageBase
         var on = EnabledBox.IsChecked == true;
         if (_current.Enabled == on) return;
         _current.Enabled = on;
+        if (!on) ReassignDefaultsAwayFrom(_current);
+        SyncDefaultCheckboxes(_current);
+        UpdateDefaultStatus();
         Session.MarkDirty();
     }
 

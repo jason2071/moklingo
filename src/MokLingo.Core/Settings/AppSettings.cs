@@ -252,12 +252,34 @@ public sealed class AppSettings
             g.Note ??= "";
         }
 
-        // Keep exactly one default per role if any flag is set; if none, the first provider becomes the text default.
+        // Keep exactly one default per role. If no text default is set, prefer an enabled provider that already has
+        // a model (so a configured provider is chosen instead of an untouched preset).
         var textDefaults = Providers.Where(p => p.IsDefaultText).ToList();
-        if (textDefaults.Count == 0 && Providers.Count > 0) Providers[0].IsDefaultText = true;
-        else if (textDefaults.Count > 1) foreach (var p in textDefaults.Skip(1)) p.IsDefaultText = false;
+        if (textDefaults.Count == 0)
+        {
+            var pick = Providers.FirstOrDefault(p => p.Enabled && !string.IsNullOrWhiteSpace(p.Model))
+                       ?? Providers.FirstOrDefault(p => p.Enabled)
+                       ?? Providers[0];
+            pick.IsDefaultText = true;
+        }
+        else if (textDefaults.Count > 1)
+        {
+            var keep = textDefaults.FirstOrDefault(p => p.Enabled && !string.IsNullOrWhiteSpace(p.Model)) ?? textDefaults[0];
+            foreach (var p in textDefaults) p.IsDefaultText = ReferenceEquals(p, keep);
+        }
+
         var visionDefaults = Providers.Where(p => p.IsDefaultVision).ToList();
-        if (visionDefaults.Count > 1) foreach (var p in visionDefaults.Skip(1)) p.IsDefaultVision = false;
+        if (visionDefaults.Count > 1)
+        {
+            var keep = visionDefaults.FirstOrDefault(p => p.Enabled) ?? visionDefaults[0];
+            foreach (var p in visionDefaults) p.IsDefaultVision = ReferenceEquals(p, keep);
+        }
+        else if (visionDefaults.Count == 0 && Engine.Mode == EngineSettings.ModeVision)
+        {
+            // Vision mode without an explicit vision default: reuse the text default.
+            var textDefault = Providers.FirstOrDefault(p => p.IsDefaultText);
+            if (textDefault is not null) textDefault.IsDefaultVision = true;
+        }
 
         Engine.Mode = Engine.Mode is EngineSettings.ModeHybrid or EngineSettings.ModeOcrLlm or EngineSettings.ModeVision ? Engine.Mode : EngineSettings.ModeHybrid;
         Engine.TextBatchSize = Math.Clamp(Engine.TextBatchSize, 1, 30);

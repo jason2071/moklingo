@@ -144,6 +144,7 @@
                         <CheckBox x:Name="DefaultTextBox" Margin="0,18,0,0" Content="ใช้เป็นผู้ให้บริการเริ่มต้นสำหรับการแปลข้อความ" Checked="DefaultText_Changed" Unchecked="DefaultText_Changed"/>
                         <CheckBox x:Name="DefaultVisionBox" Margin="0,9,0,0" Content="ใช้เป็นผู้ให้บริการเริ่มต้นสำหรับ Vision" Checked="DefaultVision_Changed" Unchecked="DefaultVision_Changed"/>
                         <CheckBox x:Name="EnabledBox" Margin="0,9,0,0" Content="เปิดใช้งานผู้ให้บริการนี้" Checked="Enabled_Changed" Unchecked="Enabled_Changed"/>
+                        <TextBlock x:Name="DefaultStatusText" Style="{StaticResource Hint}" Margin="0,12,0,0" TextWrapping="Wrap"/>
 
                         <Button x:Name="DeleteButton" Content="ลบผู้ให้บริการนี้" Style="{StaticResource DangerButton}" HorizontalAlignment="Left" Margin="0,20,0,0" Click="Delete_Click"/>
                     </StackPanel>
