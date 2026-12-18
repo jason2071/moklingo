@@ -215,3 +215,11 @@
 ## D-029 เอา duplicate ปุ่มซ่อน/แสดง overlay ออกจาก Inspector (2026-12-18, ตาม feedback ผู้ใช้)
 - **อาการ:** Inspector มีทั้งปุ่ม "ซ่อน overlay"/"แสดง overlay" และ checkbox "แสดง overlay" ทำหน้าที่เดียวกันซ้ำซ้อน
 - **แก้:** ลบปุ่ม `OverlayButton` + handler `Overlay_Click` + การอัปเดตใน `ApplyStatus`; เหลือ checkbox **แสดง overlay** เป็นตัวควบคุมเดียว (hotkey `Ctrl+Alt+H` ยังใช้ได้เหมือนเดิม); อัปเดต USAGE
+## D-030 เปลี่ยนฉากแล้วคำแปลเก่าต้องหายทันที (2026-12-18, ตาม feedback ผู้ใช้)
+- **อาการ:** เปลี่ยนฉาก/หน้าใหม่แล้วการ์ดคำแปลของฉากเดิมยังค้างบนจอระหว่างรอ cache/LLM (หรือรอ Vision) ทำให้อ่านสับสน
+- **แก้ (`TranslationEngine`):**
+  - เมื่อ `majorScreenChange` (บรรทัดใหม่ ≥2 และ ≥50% ของจอ) → เรียก `ClearBlocks()` ก่อน `TranslateRoundAsync` — overlay เก่าหายทันที; การ์ดชุดใหม่ (cache หรือหลัง LLM) จะถูกวาดเมื่อพร้อม
+  - OCR ได้ 0 บรรทัด + auto Vision fallback → `ClearBlocks()` ก่อนเรียก Vision
+  - `RunVision` ก่อนยิงคำขอจริง → `ClearBlocks()` (กันการ์ดฉากเก่าค้างระหว่าง Vision ใช้เวลา 5–10 วิ)
+  - การเปลี่ยนเล็กน้อย (jitter/candidate/dialogue บรรทัดเดียว) ยังคงการ์ดเดิมไว้ตาม D-027/D-028 เพื่อไม่ให้กระพริบ; ปุ่ม "แปลทันที" ยังทำงานเหมือนเดิม
+- **ทดสอบ:** build (Release) 0 warning, tests 86/86; ยังไม่ได้ E2E คลิกเปลี่ยนฉากจริง (แอปผู้ใช้เปิดค้างอยู่ตอน build)

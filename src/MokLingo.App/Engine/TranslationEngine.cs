@@ -497,6 +497,7 @@ public sealed class TranslationEngine : IDisposable
             bool fallback = mode == EngineSettings.ModeHybrid && _s.Engine.AutoVisionFallback && force == 0 && VisionAvailable();
             if (fallback)
             {
+                if (_blocks.Count > 0) ClearBlocks(); // scene has no OCR text: remove old scene's cards immediately
                 _log($"[ocr] 0 usable lines ({_ocrMs} ms) → auto Vision fallback");
                 RunVision(snap, manual: false);
                 return;
@@ -552,6 +553,10 @@ public sealed class TranslationEngine : IDisposable
                 majorScreenChange = unmatchedNew >= 2 && unmatchedNew * 2 >= Math.Max(1, keys.Count);
             }
         }
+        // Scene changed: remove the old scene's translated cards right away instead of leaving stale text over the
+        // new scene while the LLM/cache works (the new cards appear as soon as they are ready).
+        if (majorScreenChange && _blocks.Count > 0) ClearBlocks();
+
         bool stablePass = force != 0 || majorScreenChange;
         if (!stablePass && _prevPassKeys.Count > 0)
         {
@@ -761,6 +766,8 @@ public sealed class TranslationEngine : IDisposable
         _lastVisionCallMs = Environment.TickCount64;
         _lastLlmCallMs = _lastVisionCallMs;
 
+        // Vision can take several seconds: clear the previous scene's cards now (new ones appear when ready).
+        if (_blocks.Count > 0) ClearBlocks();
         SetStatus("Vision กำลังอ่านภาพ…");
         var (boxes, ms, err, providerName) = _service.TranslateVisionAsync(snap, _cts.Token).GetAwaiter().GetResult();
         _llmCalls = 1;
