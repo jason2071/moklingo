@@ -79,7 +79,24 @@ spike/               P0 experiments + RESULTS.md (ไม่ ship)
 docs/                DECISIONS.md, USAGE.md, screenshots/
 ```
 
-## Build
+## Build (Makefile)
+
+```powershell
+make            # help — list targets
+make build      # build solution (Debug)
+make test       # unit tests (61)
+make run        # run the app (Inspector = main window)
+make run-tray   # run hidden in the system tray
+make publish    # single-file self-contained exe -> artifacts/publish/MokLingo.exe (~74 MB)
+make spike      # build the P0 spike CLI
+make clean      # clean bin/obj + artifacts/publish
+make check      # build + test
+```
+
+- Options: `CONFIG=Debug|Release` (เช่น `make build CONFIG=Release`), `RID=win-x64|win-arm64`
+- Recipes ใช้ `>` เป็น recipe prefix (`.RECIPEPREFIX`, GNU Make ≥ 3.82) — ไม่ต้องใช้ TAB; บน Windows ใช้ GNU Make (scoop/winget) คู่กับ `sh` ใน PATH
+
+หรือใช้ `dotnet` ตรง ๆ:
 
 ```powershell
 dotnet build MokLingo.slnx
