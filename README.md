@@ -85,5 +85,6 @@ dotnet test MokLingo.slnx
 
 ## เอกสาร
 
+- วิธีใช้งาน (ตั้งค่า + ทดลองแปลเกมผ่านสไปก์): `docs/USAGE.md`
 - ผลการทดลอง P0: `spike/RESULTS.md`
 - บันทึกการตัดสินใจ: `docs/DECISIONS.md`
