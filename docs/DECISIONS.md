@@ -143,6 +143,10 @@
 ## D-020 สลับบทบาทหน้าต่าง: Inspector = หน้าหลัก, หน้าตั้งค่า = หน้ารอง (2026-12-18, ตาม feedback ผู้ใช้)
 - **เดิม (ผิดเจตนา):** เปิดแอปแล้วเด้งหน้าต่างตั้งค่า (SettingsWindow) ขึ้นมาก่อน; Inspector ต้องไปกดเปิดจากปุ่มในหน้าตั้งค่าหรือ tray
 - **แก้:** `App.OnStartup` เรียก `ShowInspector()` เป็นหน้าหลัก (เปิดแอป = เห็น Inspector หน้าต่างเดียว; ปิด Inspector แล้วแอปยังอยู่ใน tray) — หน้าตั้งค่าเปิดจากปุ่ม **ตั้งค่า** มุมขวาบนของ Inspector (หรือ tray → "ตั้งค่า MokLingo…")
-- ปุ่ม "ตั้งค่า" ใหม่ใน header ของ Inspector (`OpenSettings_Click` → `App.ShowSettings()`); ปุ่ม "เปิด Inspector" ใน footer ของหน้าตั้งค่ายังอยู่; tray: "เปิด Inspector (ควบคุมการแปล)" (bold, ดับเบิลคลิก) + "ตั้งค่า MokLingo…"
+- ปุ่ม "ตั้งค่า" ใหม่ใน header ของ Inspector (`OpenSettings_Click` → `App.ShowSettings()`); ~~ปุ่ม "เปิด Inspector" ใน footer ของหน้าตั้งค่า~~ (ถูกเอาออกแล้ว — ดู D-021); tray: "เปิด Inspector (ควบคุมการแปล)" (bold, ดับเบิลคลิก) + "ตั้งค่า MokLingo…"
 - ทดสอบ: เปิดแอป → มีหน้าต่างเดียว "MokLingo Inspector" ✓; กด "ตั้งค่า" → หน้าต่างตั้งค่าเปิด (2 หน้าต่าง) ✓; อัปเดต `09-inspector.png` (มีปุ่มตั้งค่า, ธีมสว่าง)
 - เอกสาร: README + docs/USAGE.md ปรับลำดับขั้นตอน (Inspector หน้าหลัก → ปุ่มตั้งค่า → ตั้งค่า AI → กลับมาเริ่มแปล)
+## D-021 เอาปุ่ม "เปิด Inspector" ออกจากหน้าตั้งค่า (2026-12-18, ตาม feedback ผู้ใช้)
+- ลบปุ่ม "เปิด Inspector" ใน footer ของ `SettingsWindow` + handler `OpenInspector_Click` (Inspector เป็นหน้าหลักอยู่แล้ว หน้าตั้งค่าเป็นหน้ารอง — ไม่ต้องมีปุ่มย้อนกลับ)
+- ทางเปิด Inspector: เปิดแอป (หน้าหลัก), tray → "เปิด Inspector (ควบคุมการแปล)" / ดับเบิลคลิกไอคอน, หรือ `Ctrl+Alt+I`; ปุ่ม "ตั้งค่า" ใน header ของ Inspector → เปิดหน้าตั้งค่า
+- อัปเดตภาพหน้าจอ `docs/screenshots/01..08` (footer ไม่มีปุ่มเปิด Inspector แล้ว) — 09-inspector ไม่เปลี่ยน

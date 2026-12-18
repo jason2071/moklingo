@@ -55,7 +55,6 @@
         <Border Grid.Row="2" Background="{StaticResource PanelBg}" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0" Padding="24,0">
             <DockPanel VerticalAlignment="Center">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="เปิด Inspector" Style="{StaticResource GhostButton}" MinWidth="120" Margin="0,0,10,0" Click="OpenInspector_Click"/>
                     <Button Content="ปิด" Style="{StaticResource GhostButton}" MinWidth="88" Margin="0,0,10,0" Click="Close_Click"/>
                     <Button x:Name="SaveButton" Content="บันทึก (Ctrl+S)" Style="{StaticResource PrimaryButton}" MinWidth="150" Click="Save_Click"/>
                 </StackPanel>
