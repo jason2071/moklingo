@@ -147,31 +147,35 @@ internal sealed class OverlayWindow : Window
             }
             else
             {
-                double fontSize = b.FontPx > 0 ? b.FontPx * sy : Math.Clamp(h * 0.40, 10, 28);
+                // Same visual size as the original text: em size starts at the original glyph-box height,
+                // shrinks only if the translation is wider than the box, then wraps (2 lines max).
+                double glyphH = b.GlyphH > 0 ? b.GlyphH * sy : h - 2 * OverlayText.PadY;
+                var fit = OverlayText.Fit(b.Text, w, h, glyphH);
+
                 var tb = new TextBlock
                 {
                     Text = b.Text,
-                    Foreground = Brushes.White,
-                    FontFamily = new FontFamily("Leelawadee UI, Tahoma, Segoe UI"),
-                    FontSize = fontSize,
-                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = new SolidColorBrush(OverlayText.TextColor(b)),
+                    FontFamily = OverlayText.FontFamily,
+                    FontSize = fit.FontSize,
+                    TextWrapping = fit.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
                     TextAlignment = TextAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
-                    LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-                    LineHeight = fontSize * 1.25,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                 };
                 var border = new Border
                 {
-                    Width = w,
-                    Height = h,
-                    Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x10, 0x10, 0x10)),
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(4, 1, 4, 1),
+                    Width = fit.CardW,
+                    Height = fit.CardH,
+                    Background = new SolidColorBrush(OverlayText.CardColor(b)),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(OverlayText.PadX, OverlayText.PadY, OverlayText.PadX, OverlayText.PadY),
                     ClipToBounds = true,
                     Child = tb,
                 };
-                Canvas.SetLeft(border, x);
-                Canvas.SetTop(border, y);
+                Canvas.SetLeft(border, x + fit.OffsetX);
+                Canvas.SetTop(border, y + fit.OffsetY);
                 _canvas.Children.Add(border);
             }
         }

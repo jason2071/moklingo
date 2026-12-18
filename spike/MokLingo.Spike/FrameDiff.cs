@@ -57,7 +57,7 @@ internal static class FrameDiff
     /// </summary>
     public static (int StableCells, int StableFocus) UpdateStable(byte[] reference, byte[] current, int[] counts, int samplesNeeded, int pixelDelta = 20)
     {
-        const int pw = ThumbW + 1, ph = ThumbH + 1;
+        const int pw = ThumbW + 1;
         Array.Clear(Prefix);
         int cells = 0;
         for (int y = 0; y < ThumbH; y++)

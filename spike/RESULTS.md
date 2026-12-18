@@ -112,8 +112,12 @@ $exe = "spike\MokLingo.Spike\bin\Debug\net10.0-windows10.0.19041.0\MokLingo.Spik
 
 **คุณภาพคำแปล (ตัวอย่าง):** `New Game → เกมใหม่`, `Continue → ดำเนินการต่อ`, `Memories → ความทรงจำ`, `Settings → ตั้งค่า`, `Quit → ออก`, `Sound Effects → เสียงประกอบ`, `Text Speed → ความเร็วข้อความ`, `Auto Mode → โหมดอัตโนมัติ`, `Auto-Press Action → กดปุ่มอัตโนมัติ` — อ่านเข้าใจได้ดีในบริบทเมนู
 
-**การวาด overlay:** วางการ์ดคำแปลตรงตำแหน่ง OCR line (ดู `spike/out/annotated_text_200422.png` และ `annotated_text_200358.png`)
-ข้อสังเกตจากการดูภาพ: ฟอนต์ในการ์ดเล็กและชิดขอบ (ขนาด = 0.40×ความสูง line, clamp 10–28) — **P1 ต้องออกแบบ renderer ใหม่:** การ์ดขยายได้, ฟอนต์อ่านง่ายขึ้น (≥ 14–16 DIP), พื้นหลังทึบขึ้น/เลือกได้, จัดการข้อความยาว (ตัดคำ/ลดขนาดอัตโนมัติ/หลายบรรทัด), ไม่ให้การ์ดบังข้อความอื่น
+**Overlay renderer — same-size replacement (กฎที่ทดสอบแล้วในสไปก์, ตามที่ผู้ใช้กำหนด):**
+- **ขนาดฟอนต์ = ขนาดข้อความต้นฉบับ:** em size เริ่มที่ความสูง glyph-box ของ OCR line (1.0×) → คำแปลสั้น/พอดีได้ขนาดเท่าต้นฉบับทันที (เช่น 17–24 DIP แทนที่จะเป็น 10 DIP ของสไปก์แรก)
+- **ถ้าพอดีไม่ได้ค่อยแก้:** ① ยาวกว่านิด → ย่อให้พอดี 1 บรรทัด (ไม่ต่ำกว่า 72% ของขนาดเดิม + slack 7% กัน TextBlock วัดกว้างกว่า FormattedText) ② ยังยาวและมีช่องว่าง → wrap ≤ 2 บรรทัด การ์ดขยายขึ้นด้านบน ③ คำเดียวไม่มีช่องว่าง (ไทย) → ขยายความกว้างการ์ดซ้าย/ขวาเท่า ๆ กัน (สูงสุด 2.6×) ให้พอดี
+- **สี:** sample วงแหวนรอบกล่อง (median) → ถ้า std ของ luma ≤ 24 (พื้นเรียบ) ใช้สีนั้นเป็นการ์ดทึบ + เลือกตัวอักษรดำ/ขาวตาม contrast → เนียนกับปุ่ม/พาเนลเดิม (ปุ่มครีม → ครีม+ดำ, ปุ่มแดง Continue → แดง+ขาว, พาเนลน้ำเงินเข้ม → น้ำเงิน+ขาว); ถ้าพื้นหลังซับซ้อน (std > 24 เช่นข้อความบนภาพ/น้ำ) → การ์ดดำทึบ ~95% + ตัวขาว
+- **ยืนยันด้วยภาพ:** live overlay ที่จับจากหน้าจอจริง (`spike/out/live_screen.png` — WPF overlay composited ทับเกม: หน้า Settings ครบ 31 บรรทัด), เมนูหลัก (`annotated_text_200812.png`), Settings (`annotated_text_201138.png`)
+- ข้อจำกัดที่เห็น: `ON` ถูกแปลเป็น `ปิด` (คุณภาพโมเดล ไม่ใช่ renderer), `All → "AU"` ทำให้ข้อความยาวในกล่องแคบ (แก้ด้วย OCR filter ใน P1); ข้อความยาวมากในกล่องแคบมากอาจยังต้อง trim
 
 **Vision (gemma-4-e4b):** เรียกได้ (VLM), ได้ JSON ตรง schema, 15 boxes
 - Latency **26.8 s** ต่อ 1 เฟรม (2,411 tokens; reasoning 1,423)
@@ -137,13 +141,18 @@ $exe = "spike\MokLingo.Spike\bin\Debug\net10.0-windows10.0.19041.0\MokLingo.Spik
 | LLM 23 วิ กับ 33 บรรทัด | โมเดลเผา reasoning 1,419 tokens | จำกัด batch ≤ ~10–12 บรรทัด, ปิด/ลด reasoning ถ้า provider ทำได้, กรองบรรทัดขยะก่อนส่ง |
 | หน้า Settings ส่งบรรทัดขยะไปแปล | OCR อ่าน CJK/สัญลักษณ์เพี้ยน | กรอง: สัดส่วน non-ASCII, ความยาวขั้นต่ำ, สัดส่วนตัวอักษร, ignore-list ต่อเกม |
 | overlay เริ่มช้า 2+ วิ | `GET /models` บล็อก startup | ดึง model list แบบไม่บล็อก capture; cache ชื่อโมเดล |
+| LLM ตอบ JSON มี key ซ้ำ (`id` ซ้ำ) → `JsonNode.Parse` โยน exception, คำแปลหายทั้งชุด | JsonNode เข้มเรื่อง duplicate keys | ใช้ `JsonDocument` + dedupe id (เก็บอันหลัง) + รับ items เป็น object map + content แบบ array |
+| ส่ง 31 บรรทัดทีเดียว → โมเดลตกหล่น items 18–29 (ได้ 18/31, 869 tokens) | local model ลืมรายการเมื่อ request ยาว | batch ≤ 10 บรรทัด + ตรวจ missing แล้ว retry ครึ่ง batch → ได้ **31/31** (4 คำขอ, 11.8–14.7 วิ) |
+| ข้อความไทยถูก trim เป็น "…" ทั้งที่ควรพอดี | TextBlock วัดกว้างกว่า FormattedText ~2–4% | คิด fs ด้วย slack 0.93 + ตรวจ ≤ 0.97×availW |
+| ข้อความถูก clip ด้านซ้ายใน annotated dump | `FormattedText` ไม่ได้ตั้ง `MaxTextWidth` → `TextAlignment.Center` จัดกึ่งกลางรอบ origin | ตั้ง `MaxTextWidth = availW` ทุกครั้งที่วาด + วาดที่ `card.X + PadX` |
+| "ทั้งหมด" ในการ์ดกล่อง "AU" กว้าง 20 px ถูกตัด | คำไทยไม่มีช่องว่างให้ wrap | ขยายการ์ดแนวนอนสองข้างเท่า ๆ กัน (offsetX) ให้พอดี |
 
 ## ผลต่อดีไซน์ P1 (ปรับจากสเปกเดิม)
 
 1. **Change detector:** activity gate → OCR poll (rate-limited + backoff) → text-hash gate → LLM; `f1hi ≥ 100` เป็น fast path; เก็บ `sHi ≥ 100` ไว้จับ fade/พาเนล
 2. **OCR filter:** ตัดบรรทัดขยะ (non-ASCII > ~20–30%, ตัวอักษร < 3, ตัวเลข/สัญลักษณ์ล้วน), ยุบช่องว่างผิด (`M usic`), เก็บ ignore-list ต่อเกม; ควรทดลอง **RapidOCR (PP-OCR ONNX)** เทียบใน P1 เพื่อความแม่นกับฟอนต์เกม/โลโก้ + รองรับ JA/ZH ในอนาคต
-3. **LLM batching:** แบ่ง ≤ 10–12 บรรทัด/คำขอ, กำหนด `max_tokens`, ปิด reasoning ถ้าทำได้, retry/backoff; แสดงสถานะ "กำลังแปล…" ใน Inspector
-4. **Overlay renderer redesign:** การ์ดคำแปลอ่านง่าย (ฟอนต์ใหญ่ขึ้น, ขยาย/ตัดคำ, พื้นหลังเลือกความทึบได้), map พิกัดด้วย `frameW/H → canvas DIP` (ตาม ratio), ซ่อนเมื่อ minimized / ไม่ใช่ foreground
+3. **LLM batching & parsing:** batch ≤ 10 บรรทัด/คำขอ + retry เฉพาะ id ที่ขาด (ครึ่ง batch) + parser แบบทน (JsonDocument, duplicate keys/ids, items เป็น object, content เป็น array) + กำหนด `max_tokens`, ลด/ปิด reasoning ถ้าทำได้ (พบ reasoning 486–1,419 tokens ทำให้ช้า 8–23 วิ), ตรวจ `finish_reason`; แสดงสถานะ "กำลังแปล…" ใน Inspector
+4. **Overlay renderer — same-size replacement (ดูหัวข้อด้านบน):** ฟอนต์เริ่มเท่าขนาดต้นฉบับ → ย่อ ≥ 72% → wrap 2 บรรทัด (มีช่องว่าง) / ขยายการ์ดแนวนอน (คำเดียว); การ์ดทึบสี sample จาก frame (fallback ดำทึบ); map พิกัด `frameW/H → canvas DIP` ตาม ratio; ซ่อนเมื่อ minimized / ไม่ใช่ foreground; ย้าย logic เข้า `MokLingo.App`/`Core` พร้อม unit test ของ `Fit` (same size / shrink / wrap / grow)
 5. **Startup:** สร้าง overlay/WGC ก่อน แล้วค่อย resolve model async; เก็บ endpoint/model config
 6. **Vision:** คงเป็น fallback/manual; ต้องทดสอบกับโมเดล VL ที่เหมาะ (OpenRouter) — ยังไม่ได้ทดสอบใน P0
 7. **Foreground rule:** จำเป็นจริง — ซ่อน overlay (และหยุด capture ได้) เมื่อเกมไม่ใช่ foreground
@@ -163,4 +172,6 @@ $exe = "spike\MokLingo.Spike\bin\Debug\net10.0-windows10.0.19041.0\MokLingo.Spik
 - `p0_8_vision.log` — vision-only
 - `p0_10_track.log` — move/resize/minimize/restore/multi-monitor
 - `p0_11_settings.log`, `p0_12_settings_static.log`, `p0_13_settings.log` — OCR+LLM บนหน้า Settings
-- `annotated_text_*.png`, `frame_*.png` — ภาพผลลัพธ์สำหรับตรวจด้วยตา
+- `p0_14_font.log`, `p0_15_font_settings.log`, `p0_16_font_settings2.log`, `p0_19_live.log`, `p0_20_live.log` — renderer same-size, batching, live overlay
+- `annotated_text_200812.png`, `annotated_text_201138.png`, `live_screen.png` — ภาพผลลัพธ์ renderer ใหม่ (ตรวจด้วยตา)
+- `annotated_text_*.png`, `frame_*.png` — ภาพผลลัพธ์อื่น ๆ สำหรับตรวจด้วยตา

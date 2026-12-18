@@ -63,29 +63,25 @@ internal static class ImageIo
                 }
                 else if (b.Kind == "tr")
                 {
-                    double fontSize = Math.Clamp(rect.Height * 0.40, 10, 28);
-                    var ft = new FormattedText(
-                        b.Text,
-                        CultureInfo.CurrentUICulture,
-                        FlowDirection.LeftToRight,
-                        new Typeface(new FontFamily("Leelawadee UI, Tahoma"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
-                        fontSize,
-                        Brushes.White,
-                        1.0)
-                    {
-                        MaxTextWidth = Math.Max(1, rect.Width - 8),
-                        TextAlignment = TextAlignment.Center,
-                        MaxLineCount = 2,
-                        Trimming = TextTrimming.CharacterEllipsis,
-                    };
-                    dc.DrawRoundedRectangle(
-                        new SolidColorBrush(Color.FromArgb(0xCC, 0x10, 0x10, 0x10)),
-                        null,
-                        rect,
-                        4,
-                        4);
-                    dc.PushClip(new RectangleGeometry(rect));
-                    dc.DrawText(ft, new Point(rect.X + 4, rect.Y + 2));
+                    // Keep the annotated dump identical to what the live overlay draws.
+                    double glyphH = b.GlyphH > 0 ? b.GlyphH : rect.Height - 2 * OverlayText.PadY;
+                    var fit = OverlayText.Fit(b.Text, rect.Width, rect.Height, glyphH);
+                    var card = new Rect(rect.X + fit.OffsetX, rect.Y + fit.OffsetY, fit.CardW, fit.CardH);
+
+                    var bg = new SolidColorBrush(OverlayText.CardColor(b));
+                    var fg = new SolidColorBrush(OverlayText.TextColor(b));
+                    dc.DrawRoundedRectangle(bg, null, card, 3, 3);
+
+                    // Always give FormattedText an explicit layout width = card inner width, so TextAlignment.Center
+                    // centers inside the card (without MaxTextWidth the text is laid out around the origin and clips).
+                    double availW = Math.Max(4, card.Width - 2 * OverlayText.PadX);
+                    var ft = OverlayText.Measure(b.Text, fit.FontSize, availW, fit.Wrap ? 2 : 1);
+                    ft.SetForegroundBrush(fg);
+
+                    dc.PushClip(new RectangleGeometry(card));
+                    double tx = card.X + OverlayText.PadX;
+                    double ty = card.Y + (card.Height - ft.Height) / 2;
+                    dc.DrawText(ft, new Point(tx, ty));
                     dc.Pop();
                 }
             }

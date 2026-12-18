@@ -36,6 +36,7 @@ internal sealed class SpikeOptions
     public int HiFocus = 120;          // single-frame dense change at high delta (text/button/panel change)
     public int HiStableFocus = 45;     // persistent dense change at high delta
     public bool LogOnly;
+    public int BatchSize = 10;
     public List<(int X, int Y)> Clicks = new();
     public int ClickDelayMs = 3500;
     public int ClickIntervalMs = 3000;
@@ -75,6 +76,7 @@ internal sealed class SpikeOptions
                 case "--hi-focus": o.HiFocus = int.Parse(Next() ?? "120"); break;
                 case "--hi-stable": o.HiStableFocus = int.Parse(Next() ?? "45"); break;
                 case "--log-only": o.LogOnly = true; break;
+                case "--batch": o.BatchSize = int.Parse(Next() ?? "10"); break;
                 case "--hide-console": o.HideConsole = true; break;
                 case "--dump-every": o.DumpEvery = true; break;
                 case "--click":
@@ -434,17 +436,7 @@ internal sealed class SpikeRunner : IDisposable
                 if (_o.Llm && _llm is not null && nonEmpty.Count > 0)
                 {
                     var items = nonEmpty.Select((l, i) => new LlmItem(i, l.Text)).ToList();
-                    var sw2 = Stopwatch.StartNew();
-                    LlmCallResult res;
-                    try { res = _llm.TranslateAsync(items).GetAwaiter().GetResult(); }
-                    catch (Exception ex) { res = new LlmCallResult { Ok = false, Error = ex.Message }; }
-                    sw2.Stop();
-                    _llmCalls++;
-                    _llmMsList.Add(res.LatencyMs);
-                    Log.Line($"[llm] ok={res.Ok} latency={res.LatencyMs}ms (wall={sw2.ElapsedMilliseconds}ms) error={res.Error ?? "-"} usage={res.Usage}");
-                    if (!string.IsNullOrEmpty(res.Content)) Log.Line("[llm] content: " + OneLine(res.Content));
-
-                    var tr = res.Items.ToDictionary(i => i.Id, i => i.Translation);
+                    var tr = TranslateBatched(items, _o.BatchSize);
                     var trBoxes = new List<OverlayBox>();
                     foreach (var (l, i) in nonEmpty.Select((l, i) => (l, i)))
                     {
@@ -452,7 +444,15 @@ internal sealed class SpikeRunner : IDisposable
                         Log.Line($"   [pair {i}] EN: {l.Text}");
                         Log.Line($"             TH: {thai}");
                         if (thai.Length == 0) continue;
-                        trBoxes.Add(new OverlayBox { Kind = "tr", X = l.X - 2, Y = l.Y - 2, W = l.W + 4, H = l.H + 4, Text = thai });
+                        var (ringRgb, _, ringStd, _) = ColorSampler.Ring(snap, l.X, l.Y, l.W, l.H);
+                        trBoxes.Add(new OverlayBox
+                        {
+                            Kind = "tr",
+                            X = l.X - 3, Y = l.Y - 3, W = l.W + 6, H = l.H + 6,   // card covers the original glyphs (+3 px bleed)
+                            GlyphH = l.H,                                          // font size matches the original glyph-box height
+                            BgRgb = ringStd <= ColorSampler.MaxRingStd ? ringRgb : null,
+                            Text = thai,
+                        });
                     }
                     _currentBoxes = trBoxes;
                     PushOverlay();
@@ -502,7 +502,15 @@ internal sealed class SpikeRunner : IDisposable
                 Log.Line($"   [vbox] conf={b.Confidence:F2} ({b.X:F0},{b.Y:F0}) {b.W:F0}x{b.H:F0} EN: {OneLine(b.Text)} | TH: {OneLine(b.Translation)}");
                 vAll.Add(new OverlayBox { Kind = "ocr", X = b.X, Y = b.Y, W = b.W, H = b.H });
                 if (string.IsNullOrWhiteSpace(b.Translation)) continue;
-                var tb = new OverlayBox { Kind = "tr", X = b.X, Y = b.Y, W = b.W, H = b.H, Text = b.Translation };
+                var (vRgb, _, vStd, _) = ColorSampler.Ring(snap, b.X, b.Y, b.W, b.H);
+                var tb = new OverlayBox
+                {
+                    Kind = "tr",
+                    X = b.X - 3, Y = b.Y - 3, W = b.W + 6, H = b.H + 6,
+                    GlyphH = b.H,
+                    BgRgb = vStd <= ColorSampler.MaxRingStd ? vRgb : null,
+                    Text = b.Translation,
+                };
                 vTr.Add(tb);
                 vAll.Add(tb);
             }
@@ -516,6 +524,49 @@ internal sealed class SpikeRunner : IDisposable
                 Log.Line("[dump] " + p);
             }
         }
+    }
+
+    /// <summary>Splits the lines into small batches (local models drop items when a single request is too long),
+    /// then retries whatever is still missing once as half-size batches.</summary>
+    private Dictionary<int, string> TranslateBatched(IReadOnlyList<LlmItem> items, int batchSize)
+    {
+        var results = new Dictionary<int, string>();
+        var sw = Stopwatch.StartNew();
+        long latencySum = 0;
+        int calls = 0, okCalls = 0;
+        var pending = items.ToList();
+
+        for (int round = 0; round < 2 && pending.Count > 0; round++)
+        {
+            var stillMissing = new List<LlmItem>();
+            int size = round == 0 ? batchSize : Math.Max(1, batchSize / 2);
+            foreach (var chunk in Chunk(pending, size))
+            {
+                LlmCallResult res;
+                try { res = _llm!.TranslateAsync(chunk).GetAwaiter().GetResult(); }
+                catch (Exception ex) { res = new LlmCallResult { Ok = false, Error = ex.Message }; }
+                calls++;
+                _llmCalls++;
+                _llmMsList.Add(res.LatencyMs);
+                latencySum += res.LatencyMs;
+                if (res.Ok) okCalls++;
+                Log.Line($"[llm] round={round + 1} batch={chunk[0].Id}..{chunk[^1].Id} ({chunk.Count}) ok={res.Ok} latency={res.LatencyMs}ms error={res.Error ?? "-"} usage={OneLine(res.Usage)}");
+                foreach (var it in res.Items) results[it.Id] = it.Translation;
+                foreach (var it in chunk)
+                    if (!results.TryGetValue(it.Id, out var t) || string.IsNullOrWhiteSpace(t)) stillMissing.Add(it);
+            }
+            pending = stillMissing;
+        }
+
+        sw.Stop();
+        Log.Line($"[llm] done items={items.Count} translated={results.Values.Count(v => !string.IsNullOrWhiteSpace(v))} missing={pending.Count} calls={calls} okCalls={okCalls} latencySum={latencySum}ms wall={sw.ElapsedMilliseconds}ms");
+        return results;
+    }
+
+    private static IEnumerable<List<T>> Chunk<T>(List<T> source, int size)
+    {
+        for (int i = 0; i < source.Count; i += size)
+            yield return source.GetRange(i, Math.Min(size, source.Count - i));
     }
 
     // ------------------------------------------------------------------ UI thread
@@ -626,13 +677,15 @@ internal sealed class SpikeRunner : IDisposable
         _testFrameH = _capture.Height;
         _testBoxes.Clear();
         _testBoxes.Add(new OverlayBox { Kind = "border", X = 0, Y = 0, W = _testFrameW, H = _testFrameH });
+        double testH = Math.Max(36, _testFrameH * 0.07);
         _testBoxes.Add(new OverlayBox
         {
             Kind = "tr",
             X = _testFrameW * 0.30,
             Y = _testFrameH * 0.06,
             W = _testFrameW * 0.40,
-            H = Math.Max(36, _testFrameH * 0.07),
+            H = testH,
+            GlyphH = testH * 0.42,
             Text = "ทดสอบ MokLingo overlay ไทย 123",
         });
     }
@@ -644,8 +697,9 @@ internal sealed class SpikeRunner : IDisposable
 
         var all = new List<OverlayBox>();
         if (_o.TestBoxes) all.AddRange(_testBoxes);
-        all.AddRange(_ocrBoxes);
-        all.AddRange(_currentBoxes);
+        // OCR outlines are debug-only: show them only when there are no translation cards to display.
+        if (_currentBoxes.Count == 0) all.AddRange(_ocrBoxes);
+        else all.AddRange(_currentBoxes);
         _overlay.ShowBoxes(all, _capture.Width, _capture.Height);
     }
 

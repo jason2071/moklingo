@@ -23,5 +23,6 @@ internal sealed class OverlayBox
     public double X, Y, W, H;   // frame pixels
     public string Text = "";
     public string Kind = "tr";  // "tr" = translation card, "ocr" = outline, "border" = frame border
-    public double FontPx = 0;
+    public double GlyphH = 0;   // original glyph-box height (frame px) used to match the font size
+    public uint? BgRgb = null;  // sampled background color (null = busy background -> default dark card)
 }

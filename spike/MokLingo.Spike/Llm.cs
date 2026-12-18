@@ -25,6 +25,11 @@ internal sealed class LlmCallResult
 internal sealed class LlmClient
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(180) };
+    private static readonly JsonDocumentOptions DocOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
+    };
 
     public string Endpoint { get; set; } = "http://localhost:1235/v1";
     public string ApiKey { get; set; } = "";
@@ -95,22 +100,9 @@ internal sealed class LlmClient
 
         try
         {
-            var root = JsonNode.Parse(raw)!;
-            result.Usage = root["usage"]?.ToJsonString() ?? "";
-            var content = root["choices"]?[0]?["message"]?["content"]?.GetValue<string>() ?? "";
-            result.Content = content;
-
-            var json = ExtractJson(content);
-            var arr = JsonNode.Parse(json)?["items"]?.AsArray();
-            if (arr != null)
-            {
-                foreach (var it in arr)
-                {
-                    int id = it?["id"]?.GetValue<int>() ?? -1;
-                    string tr = it?["translation"]?.GetValue<string>() ?? "";
-                    if (id >= 0) result.Items.Add(new LlmResult(id, tr));
-                }
-            }
+            result.Content = GetChatContent(raw, out var usage);
+            result.Usage = usage;
+            result.Items = ParseItems(result.Content);
             if (result.Items.Count == 0)
             {
                 result.Ok = false;
@@ -148,9 +140,8 @@ internal sealed class LlmClient
 
         try
         {
-            var root = JsonNode.Parse(raw)!;
-            result.Usage = root["usage"]?.ToJsonString() ?? "";
-            result.Content = root["choices"]?[0]?["message"]?["content"]?.GetValue<string>() ?? "";
+            result.Content = GetChatContent(raw, out var usage);
+            result.Usage = usage;
         }
         catch (Exception ex)
         {
@@ -160,9 +151,79 @@ internal sealed class LlmClient
         return result;
     }
 
+    /// <summary>Lenient extraction of choices[0].message.content from an OpenAI-compatible response.
+    /// Handles content as a string or as an array of content parts.</summary>
+    public static string GetChatContent(string raw, out string usage)
+    {
+        usage = "";
+        using var doc = JsonDocument.Parse(raw, DocOptions);
+        var root = doc.RootElement;
+        if (root.TryGetProperty("usage", out var u)) usage = u.GetRawText();
+        if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
+            return "";
+        var c0 = choices[0];
+        if (!c0.TryGetProperty("message", out var msg) || !msg.TryGetProperty("content", out var content))
+            return "";
+        if (content.ValueKind == JsonValueKind.String) return content.GetString() ?? "";
+        if (content.ValueKind == JsonValueKind.Array)
+        {
+            var sb = new StringBuilder();
+            foreach (var part in content.EnumerateArray())
+            {
+                if (part.ValueKind == JsonValueKind.Object && part.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                    sb.Append(t.GetString());
+                else if (part.ValueKind == JsonValueKind.String)
+                    sb.Append(part.GetString());
+            }
+            return sb.ToString();
+        }
+        return "";
+    }
+
+    /// <summary>Tolerant {"items":[...]} parser: duplicate keys / duplicate ids / numeric ids as strings /
+    /// object-shaped items are all accepted (duplicate id -> keep the last translation).</summary>
+    public static List<LlmResult> ParseItems(string content)
+    {
+        var list = new List<LlmResult>();
+        var json = ExtractJson(content);
+        using var doc = JsonDocument.Parse(json, DocOptions);
+        if (!doc.RootElement.TryGetProperty("items", out var items)) return list;
+
+        if (items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var it in items.EnumerateArray())
+            {
+                if (it.ValueKind != JsonValueKind.Object) continue;
+                if (!it.TryGetProperty("id", out var idEl)) continue;
+                if (!it.TryGetProperty("translation", out var trEl) || trEl.ValueKind != JsonValueKind.String) continue;
+
+                int id = idEl.ValueKind == JsonValueKind.Number
+                    ? (idEl.TryGetInt32(out var n) ? n : -1)
+                    : (idEl.ValueKind == JsonValueKind.String && int.TryParse(idEl.GetString(), out var p) ? p : -1);
+                string? tr = trEl.GetString();
+                if (id < 0 || string.IsNullOrWhiteSpace(tr)) continue;
+
+                list.RemoveAll(x => x.Id == id);
+                list.Add(new LlmResult(id, tr));
+            }
+        }
+        else if (items.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var p in items.EnumerateObject())
+            {
+                if (p.Value.ValueKind == JsonValueKind.String && int.TryParse(p.Name, out var id) && !string.IsNullOrWhiteSpace(p.Value.GetString()))
+                {
+                    list.RemoveAll(x => x.Id == id);
+                    list.Add(new LlmResult(id, p.Value.GetString()!));
+                }
+            }
+        }
+        return list;
+    }
+
     public static string ExtractJson(string content)
     {
-        var s = content.Trim();
+        var s = (content ?? "").Trim();
         if (s.StartsWith("```"))
         {
             int firstNl = s.IndexOf('\n');
@@ -179,23 +240,30 @@ internal sealed class LlmClient
     {
         var list = new List<VisionBox>();
         var json = ExtractJson(content);
-        var arr = JsonNode.Parse(json)?["boxes"]?.AsArray();
-        if (arr == null) return list;
+        using var doc = JsonDocument.Parse(json, DocOptions);
+        if (!doc.RootElement.TryGetProperty("boxes", out var arr) || arr.ValueKind != JsonValueKind.Array) return list;
 
-        foreach (var b in arr)
+        foreach (var b in arr.EnumerateArray())
         {
             try
             {
-                var text = b?["text"]?.GetValue<string>() ?? "";
-                var tr = b?["translation"]?.GetValue<string>() ?? "";
-                var box = b?["box"]?.AsArray();
-                if (box == null || box.Count < 4) continue;
+                if (b.ValueKind != JsonValueKind.Object) continue;
+                string text = b.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+                string tr = b.TryGetProperty("translation", out var trEl) && trEl.ValueKind == JsonValueKind.String ? trEl.GetString() ?? "" : "";
+                if (!b.TryGetProperty("box", out var box) || box.ValueKind != JsonValueKind.Array || box.GetArrayLength() < 4) continue;
 
-                double x1 = box[0]!.GetValue<double>(), y1 = box[1]!.GetValue<double>();
-                double x2 = box[2]!.GetValue<double>(), y2 = box[3]!.GetValue<double>();
+                double[] c = new double[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    var el = box[i];
+                    if (el.ValueKind != JsonValueKind.Number || !el.TryGetDouble(out c[i])) { c[i] = double.NaN; break; }
+                }
+                if (double.IsNaN(c[0]) || double.IsNaN(c[1]) || double.IsNaN(c[2]) || double.IsNaN(c[3])) continue;
+
                 double conf = 0;
-                try { conf = b?["confidence"]?.GetValue<double>() ?? 0; } catch { }
+                if (b.TryGetProperty("confidence", out var confEl) && confEl.ValueKind == JsonValueKind.Number) confEl.TryGetDouble(out conf);
 
+                double x1 = c[0], y1 = c[1], x2 = c[2], y2 = c[3];
                 // Accept normalized 0-1000 (as prompted) and 0-1 fractions (what some models return).
                 if (x2 <= 1.0 && y2 <= 1.0 && x1 <= 1.0 && y1 <= 1.0)
                 {
